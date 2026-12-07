@@ -198,3 +198,13 @@ test('AGENTFLOW_NO_OPEN=1 disables opening', async () => {
     await a.close();
   } finally { process.env.AGENTFLOW_NO_OPEN = ''; }
 });
+
+test('concurrent ensureBoard on the same port yields one board and one owner', async () => {
+  const p = await freePort();
+  const o = opts();
+  const rs = await Promise.all([1, 2, 3].map(() => ensureBoard({ basePort: p, home: tmp('home'), open: () => {}, openDelayMs: 0, ...o })));
+  try {
+    assert.equal(new Set(rs.map((r) => r.url)).size, 1);
+    assert.equal(rs.filter((r) => r.owner).length, 1);
+  } finally { for (const r of rs) await r.close(); }
+});

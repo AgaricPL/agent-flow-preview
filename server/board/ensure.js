@@ -37,8 +37,7 @@ function writeServerJson(home, data) {
   } catch { /* best effort */ }
 }
 
-// `opened` is true when a browser launch was scheduled (not disabled); the
-// launch itself still only happens if no board client is connected after openDelayMs.
+/** Resolves { url, owner, opened }; `opened` means browser open scheduled; skipped later if a client connects. */
 export async function ensureBoard({ basePort = 8787, range = 10, runsDir, webDir, home, version, open = openBrowser, openDelayMs = 1500 }) {
   let result = null;
   let server = null;
@@ -52,7 +51,14 @@ export async function ensureBoard({ basePort = 8787, range = 10, runsDir, webDir
         result = { port: server.port, owner: true };
         if (home) writeServerJson(home, { port: server.port, pid: process.pid, version });
       } catch (e) {
-        if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') { /* any other listen error: try next port */ }
+        if (e.code === 'EADDRINUSE' || e.code === 'EACCES') {
+          // Possibly lost a start race: give the winner up to ~1s to answer, then reuse it.
+          for (let i = 0; i < 10 && !result; i++) {
+            const q = await probe(port);
+            if (q.kind === 'agentflow') result = { port, owner: false, clients: q.clients };
+            else if (i < 9) await new Promise((r) => setTimeout(r, 100));
+          }
+        }
       }
     }
   }

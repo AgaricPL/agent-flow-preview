@@ -42,6 +42,7 @@ export async function startBoardServer({ port, runsDir, webDir, version, pingMs 
   const timers = new Set();
   const pending = new Map();
   let closed = false;
+  let known; let poll; let ping; let watcher = null;
 
   const broadcast = (project, id) => {
     const msg = `event: run\ndata: ${JSON.stringify({ project, id })}\n\n`;
@@ -56,21 +57,6 @@ export async function startBoardServer({ port, runsDir, webDir, version, pingMs 
     t.unref?.();
     pending.set(key, t);
   };
-
-  let known = scan(runsDir);
-  const poll = setInterval(() => {
-    const now = scan(runsDir);
-    for (const [f, mt] of now) if (known.get(f) !== mt) notify(f);
-    known = now;
-  }, pollMs);
-  poll.unref?.();
-  let watcher = null;
-  try {
-    watcher = fs.watch(runsDir, { recursive: true }, (_ev, name) => { if (name) notify(String(name)); });
-    watcher.on('error', () => {});
-  } catch { watcher = null; }
-  const ping = setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, pingMs);
-  ping.unref?.();
 
   function serveStatic(req, res, pathname) {
     if (!fs.existsSync(path.join(webDir, 'index.html'))) {
@@ -122,6 +108,21 @@ export async function startBoardServer({ port, runsDir, webDir, version, pingMs 
     server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
   });
   server.on('error', () => {});
+
+  // Start watchers/timers only after a successful listen so a failed bind leaks nothing.
+  known = scan(runsDir);
+  poll = setInterval(() => {
+    const now = scan(runsDir);
+    for (const [f, mt] of now) if (known.get(f) !== mt) notify(f);
+    known = now;
+  }, pollMs);
+  poll.unref?.();
+  try {
+    watcher = fs.watch(runsDir, { recursive: true }, (_ev, name) => { if (name) notify(String(name)); });
+    watcher.on('error', () => {});
+  } catch { watcher = null; }
+  ping = setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, pingMs);
+  ping.unref?.();
   const actual = server.address().port;
 
   return {
