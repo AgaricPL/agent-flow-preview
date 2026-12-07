@@ -1,0 +1,296 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import os from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createTools } from '../../server/mcp/tools.js';
+
+const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const pick = (o, ...keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
+
+function setup({ ensureBoard } = {}) {
+  const tmp = mkdtempSync(join(os.tmpdir(), 'afp-tools-'));
+  const env = {
+    AGENTFLOW_HOME: join(tmp, 'home'),
+    CLAUDE_CONFIG_DIR: join(tmp, 'claude'),
+    AGENTFLOW_NO_OPEN: '1',
+  };
+  const tmpProj = join(tmp, 'proj');
+  const clock = { t: Date.parse('2026-12-07T10:00:00Z') };
+  const boardCalls = [];
+  const deps = {
+    now: () => new Date(clock.t),
+    ensureBoard: ensureBoard ?? (async (opts) => { boardCalls.push(opts); return { url: 'http://127.0.0.1:8787', owner: true, opened: false, close: async () => {} }; }),
+  };
+  const tools = createTools({ pluginRoot, env, deps });
+  const runFile = (runId) => {
+    const [project, id] = runId.split('/');
+    return JSON.parse(readFileSync(join(env.AGENTFLOW_HOME, 'runs', project, `${id}.json`), 'utf8'));
+  };
+  const tick = (s) => { clock.t += s * 1000; };
+  return { tmp, env, tmpProj, tools, deps, runFile, tick, boardCalls };
+}
+
+test('flow_start returns first directive, board url and creates run', async () => {
+  const { tools, tmpProj, runFile, env, boardCalls } = setup();
+  const r = await tools.flow_start({ title: 'Add feature', project_dir: tmpProj });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.directive.step, 'gather');
+  assert.equal(r.directive.kind, 'stage');
+  assert.match(r.run_id, /\//);
+  assert.equal(r.board_url, 'http://127.0.0.1:8787');
+  assert.equal(r.project, r.run_id.split('/')[0]);
+  assert.equal(r.agents_reload_needed, true);
+  assert.ok(Array.isArray(r.warnings));
+  assert.equal(r.stages.length, 14);
+  assert.deepEqual(r.stages.find((s) => s.step === 'commit'), { step: 'commit', title: 'Commit', type: 'stage', enabled: false });
+  assert.deepEqual(r.stages.find((s) => s.step === 'tests_ok'), { step: 'tests_ok', title: 'Tests passed?', type: 'gate', enabled: true });
+  // agents written into the temp tool dir
+  assert.deepEqual(readdirSync(join(env.CLAUDE_CONFIG_DIR, 'agents')).sort(), ['agentflow-high.md', 'agentflow-low.md', 'agentflow-mid.md']);
+  // board options
+  assert.equal(boardCalls[0].basePort, 8787);
+  assert.equal(boardCalls[0].runsDir, join(env.AGENTFLOW_HOME, 'runs'));
+  assert.equal(boardCalls[0].webDir, join(pluginRoot, 'dist', 'web'));
+  assert.equal(boardCalls[0].home, env.AGENTFLOW_HOME);
+  assert.equal(boardCalls[0].version, JSON.parse(readFileSync(join(pluginRoot, 'package.json'), 'utf8')).version);
+  // run file
+  const run = runFile(r.run_id);
+  assert.equal(run.status, 'running');
+  assert.equal(run.currentStep, 'gather');
+  assert.equal(run.title, 'Add feature');
+  assert.equal(run.steps.length, 1);
+  assert.equal(run.steps[0].id, 'gather');
+  assert.equal(run.steps[0].status, 'running');
+  assert.equal(run.steps[0].modelConfigured, 'session');
+  assert.equal(run.steps[0].segments[0].kind, 'agent');
+  assert.equal(run.steps[0].segments[0].startedAt, '2026-12-07T10:00:00.000Z');
+  assert.ok(run.engine && run.engine.current === 'gather');
+  assert.ok(run.flowSnapshot.steps.gather);
+});
+
+test('second flow_start reports no reload when agents unchanged', async () => {
+  const { tools, tmpProj } = setup();
+  await tools.flow_start({ title: 'One', project_dir: tmpProj });
+  const r = await tools.flow_start({ title: 'Two', project_dir: tmpProj });
+  assert.equal(r.ok, true);
+  assert.equal(r.agents_reload_needed, false);
+});
+
+test('non claude-code tool skips agents with warning and runs subagent stages in session', async () => {
+  const { tools, tmpProj, env } = setup();
+  const r = await tools.flow_start({ title: 'X', project_dir: tmpProj, tool: 'cursor' });
+  assert.equal(r.ok, true);
+  assert.equal(r.agents_reload_needed, false);
+  assert.ok(r.warnings.some((w) => /cursor/.test(w.message)));
+  assert.equal(existsSync(join(env.CLAUDE_CONFIG_DIR, 'agents')), false);
+  const p = await tools.flow_step({ run_id: r.run_id, step: 'gather', status: 'done' });
+  assert.equal(p.directive.step, 'plan');
+  assert.equal(p.directive.subagent, null);
+});
+
+test('full loop with one failure escalates and records timings', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const s = await tools.flow_start({ title: 'Loop', project_dir: tmpProj });
+  const id = s.run_id;
+  tick(10);
+  let r = await tools.flow_step({ run_id: id, step: 'gather', status: 'done' });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.directive.step, 'plan');
+  assert.equal(r.directive.subagent, 'agentflow-high');
+  tick(20);
+  r = await tools.flow_step({ run_id: id, step: 'plan', status: 'done', vars: { 'plan.needs_answers': false }, model_used: 'opus' });
+  assert.equal(r.directive.step, 'impl');
+  tick(30);
+  r = await tools.flow_step({ run_id: id, step: 'impl', status: 'done', files: [{ path: 'src/a.js', change: 'modified' }] });
+  assert.equal(r.directive.step, 'verify');
+  assert.equal(r.directive.tier, 'low');
+  tick(5);
+  r = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed', vars: { 'tests.result': 'fail' } });
+  assert.equal(r.directive.step, 'fix');
+  assert.equal(r.directive.tier, 'mid');
+  assert.equal(r.attempt, 1);
+  assert.deepEqual(r.gate_decisions.map((g) => [g.gate, g.result]), [['tests_ok', 'no'], ['retries_left', 'yes']]);
+  tick(15);
+  r = await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  assert.equal(r.directive.step, 'verify');
+  assert.equal(r.attempt, 2);
+  tick(4);
+  r = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
+  assert.equal(r.directive.step, 'review');
+  assert.equal(r.stop, undefined);
+
+  const run = runFile(id);
+  assert.deepEqual(run.steps.map((x) => x.id), ['gather', 'plan', 'impl', 'verify', 'fix', 'verify', 'review']);
+  assert.deepEqual(run.steps.map((x) => x.status), ['done', 'done', 'done', 'failed', 'done', 'done', 'running']);
+  assert.deepEqual(run.steps.map((x) => x.durationSeconds), [10, 20, 30, 5, 15, 4, undefined]);
+  assert.equal(run.steps[1].modelConfigured, 'opus');
+  assert.equal(run.steps[1].modelUsed, 'opus');
+  assert.equal(run.steps[4].modelConfigured, 'sonnet');
+  assert.equal(run.steps[4].tier, 'mid');
+  assert.equal(run.steps[3].modelConfigured, 'haiku');
+  assert.deepEqual(run.steps[2].files, [{ path: 'src/a.js', change: 'modified' }]);
+  assert.equal(run.steps[3].gateDecisions.length, 2);
+  assert.equal(run.currentStep, 'review');
+
+  const st = await tools.flow_status({ run_id: id });
+  assert.equal(st.ok, true);
+  assert.equal(st.current, 'review');
+  assert.deepEqual(st.steps[0], { step: 'gather', status: 'done', attempt: 1, totals: { agent: 10, waiting_answer: 0, waiting_approval: 0, total: 10 } });
+  assert.equal(st.steps.length, 7);
+});
+
+test('two failures end the flow with a stop notice', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Stop', project_dir: tmpProj });
+  for (const step of ['gather', 'plan', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
+  await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+  await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+  await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  const r = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+  assert.equal(r.ok, true);
+  assert.equal(r.directive.kind, 'end');
+  assert.equal(r.directive.step, 'stop_notify');
+  assert.deepEqual(r.stop, { title: 'Stopped — needs you', notify: true });
+  const run = runFile(id);
+  assert.equal(run.status, 'running'); // closed only by flow_finish
+  assert.equal(run.currentStep, 'stop_notify');
+  const f = await tools.flow_finish({ run_id: id, status: 'failed', summary: 'tests still failing', unfixed: ['test a'] });
+  assert.equal(f.ok, true);
+  assert.equal(runFile(id).status, 'failed');
+});
+
+test('normal end returns end directive without stop', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Done', project_dir: tmpProj });
+  for (const step of ['gather', 'plan', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
+  await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
+  await tools.flow_step({ run_id: id, step: 'review', status: 'done' });
+  const r = await tools.flow_step({ run_id: id, step: 'summary', status: 'done' });
+  assert.equal(r.directive.kind, 'end');
+  assert.equal(r.directive.step, 'done');
+  assert.equal(r.stop, undefined);
+});
+
+test('deviation is recorded but accepted', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Dev', project_dir: tmpProj });
+  const r = await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.deviation, { expected: 'gather', reported: 'impl' });
+  assert.equal(r.directive.step, 'verify');
+  const run = runFile(id);
+  assert.equal(run.deviations.length, 1);
+  assert.equal(run.deviations[0].reported, 'impl');
+});
+
+test('unknown run_id returns error object', async () => {
+  const { tools } = setup();
+  assert.deepEqual(pick(await tools.flow_step({ run_id: 'x/y', step: 'gather', status: 'done' }), 'ok', 'error'), { ok: false, error: 'unknown_run' });
+  assert.deepEqual(pick(await tools.flow_status({ run_id: 'nope' }), 'ok', 'error'), { ok: false, error: 'unknown_run' });
+  assert.deepEqual(pick(await tools.flow_event({ run_id: '../x/y', type: 'note' }), 'ok', 'error'), { ok: false, error: 'unknown_run' });
+  assert.deepEqual(pick(await tools.flow_finish({ run_id: 'a/b', status: 'done' }), 'ok', 'error'), { ok: false, error: 'unknown_run' });
+});
+
+test('step after finish returns run_finished', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Fin', project_dir: tmpProj });
+  const f = await tools.flow_finish({ run_id: id, status: 'aborted' });
+  assert.deepEqual(f, { ok: true, board_url: 'http://127.0.0.1:8787' });
+  assert.deepEqual(pick(await tools.flow_step({ run_id: id, step: 'gather', status: 'done' }), 'ok', 'error'), { ok: false, error: 'run_finished' });
+  assert.deepEqual(pick(await tools.flow_event({ run_id: id, type: 'note', data: { text: 'x' } }), 'ok', 'error'), { ok: false, error: 'run_finished' });
+  assert.deepEqual(pick(await tools.flow_finish({ run_id: id, status: 'done' }), 'ok', 'error'), { ok: false, error: 'run_finished' });
+  const st = await tools.flow_status({ run_id: id });
+  assert.equal(st.ok, true);
+  assert.equal(st.status, 'aborted');
+  assert.equal(st.current, null);
+  assert.equal(st.steps[0].status, 'aborted');
+});
+
+test('board failure does not fail flow_start', async () => {
+  const { tools, tmpProj } = setup({ ensureBoard: () => { throw new Error('x'); } });
+  const r = await tools.flow_start({ title: 'No board', project_dir: tmpProj });
+  assert.equal(r.ok, true);
+  assert.equal(r.board_url, null);
+  assert.ok(r.warnings.some((w) => /board/i.test(w.message)));
+});
+
+test('agent generation failure is a warning, not an error', async () => {
+  const { tools, tmpProj, deps } = setup();
+  deps.generateAgents = () => { throw new Error('EACCES'); };
+  const r = await tools.flow_start({ title: 'No agents', project_dir: tmpProj });
+  assert.equal(r.ok, true);
+  assert.equal(r.agents_reload_needed, false);
+  assert.ok(r.warnings.some((w) => /EACCES/.test(w.message)));
+});
+
+test('board is started once and reused while owned', async () => {
+  const { tools, tmpProj, boardCalls } = setup();
+  await tools.flow_start({ title: 'A', project_dir: tmpProj });
+  await tools.flow_start({ title: 'B', project_dir: tmpProj });
+  assert.equal(boardCalls.length, 1);
+});
+
+test('commands are redacted in run file', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Red', project_dir: tmpProj });
+  await tools.flow_step({ run_id: id, step: 'gather', status: 'done', commands: ['curl -H "Authorization: Bearer abc" x?token=123'], summary: 'used password=hunter2' });
+  await tools.flow_event({ run_id: id, type: 'approval_wait', data: { command: 'deploy --api_key=SECRETVALUE' } });
+  const text = JSON.stringify(runFile(id));
+  assert.ok(!text.includes('abc"'));
+  assert.ok(!text.includes('123'));
+  assert.ok(!text.includes('hunter2'));
+  assert.ok(!text.includes('SECRETVALUE'));
+  const run = runFile(id);
+  assert.deepEqual(run.steps[0].commands, ['curl -H "Authorization: Bearer ***" x?token=***']);
+});
+
+test('question/answer events create waiting_answer segment', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'QA', project_dir: tmpProj });
+  await tools.flow_step({ run_id: id, step: 'gather', status: 'done' });
+  tick(10);
+  let r = await tools.flow_event({ run_id: id, type: 'question', data: { questions: ['Which DB?', 'Keep API?'] } });
+  assert.deepEqual(r, { ok: true });
+  tick(5);
+  r = await tools.flow_event({ run_id: id, type: 'answer', data: { answers: ['Postgres', 'yes'] } });
+  assert.deepEqual(r, { ok: true });
+  tick(3);
+  await tools.flow_step({ run_id: id, step: 'plan', status: 'done' });
+  const plan = runFile(id).steps[1];
+  assert.deepEqual(plan.segments.map((s) => s.kind), ['agent', 'waiting_answer', 'agent']);
+  assert.ok(plan.segments.every((s) => s.endedAt));
+  assert.equal(plan.questions.length, 2);
+  assert.equal(plan.questions[0].text, 'Which DB?');
+  assert.equal(plan.questions[0].answer, 'Postgres');
+  const st = await tools.flow_status({ run_id: id });
+  assert.deepEqual(st.steps[1].totals, { agent: 13, waiting_answer: 5, waiting_approval: 0, total: 18 });
+});
+
+test('approval events record wait time', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Ap', project_dir: tmpProj });
+  tick(2);
+  await tools.flow_event({ run_id: id, type: 'approval_wait', data: { command: 'npm install' } });
+  tick(7);
+  await tools.flow_event({ run_id: id, type: 'approval_done', data: { command: 'npm install' } });
+  await tools.flow_event({ run_id: id, type: 'note', data: { text: 'checked lockfile' } });
+  const step = runFile(id).steps[0];
+  assert.deepEqual(step.segments.map((s) => s.kind), ['agent', 'waiting_approval', 'agent']);
+  assert.equal(step.segments[1].detail, 'npm install');
+  assert.deepEqual(step.approvals, [{ command: 'npm install', waitSeconds: 7 }]);
+  assert.equal(step.notes[0].text, 'checked lockfile');
+});
+
+test('invalid input returns invalid_input', async () => {
+  const { tools, tmpProj } = setup();
+  assert.deepEqual(pick(await tools.flow_start({ project_dir: tmpProj }), 'ok', 'error'), { ok: false, error: 'invalid_input' });
+  assert.deepEqual(pick(await tools.flow_start({ title: 't', project_dir: tmpProj, skill: '../evil' }), 'ok', 'error'), { ok: false, error: 'invalid_input' });
+  assert.deepEqual(pick(await tools.flow_step({ run_id: 'a/b', step: 'x', status: 'maybe' }), 'ok', 'error'), { ok: false, error: 'invalid_input' });
+});
+
+test('unknown skill returns unknown_skill', async () => {
+  const { tools, tmpProj } = setup();
+  assert.deepEqual(pick(await tools.flow_start({ title: 't', project_dir: tmpProj, skill: 'no-such-skill' }), 'ok', 'error'), { ok: false, error: 'unknown_skill' });
+});

@@ -1,0 +1,358 @@
+// MCP tool handlers. Each handler validates its input, never throws, and
+// returns { ok: true, ... } or { ok: false, error: <code>, message }.
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { agentflowHome, toolDirs } from '../paths.js';
+import { loadConfig } from '../config/load.js';
+import { initialState, firstStage, nextStage } from '../flow/engine.js';
+import { RunStore } from '../runs/store.js';
+import { startSegment, endOpenSegment, stepTotals } from '../runs/segments.js';
+import { redact } from '../redact.js';
+import { generateAgents as realGenerateAgents } from '../agents/generate.js';
+import { ensureBoard as realEnsureBoard } from '../board/ensure.js';
+
+const STEP_ID = z.string().min(1).max(100);
+const RUN_ID = z.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
+
+export const schemas = {
+  flow_start: {
+    skill: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default('dev-loop').describe('Flow skill name (default dev-loop)'),
+    title: z.string().min(1).max(200).describe('Short title of the task'),
+    project_dir: z.string().min(1).max(4096).describe('Absolute path of the workspace root'),
+    tool: z.enum(['claude-code', 'cursor', 'antigravity', 'other']).default('claude-code').describe('The AI tool you are running in'),
+    task: z.string().max(20000).optional().describe('The user request, verbatim or summarized'),
+  },
+  flow_step: {
+    run_id: RUN_ID,
+    step: STEP_ID.describe('Id of the stage you just finished (the directive step)'),
+    status: z.enum(['done', 'failed', 'skipped']),
+    vars: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
+      .describe('Gate variables, e.g. {"tests.result":"pass"|"fail"} after Tests, {"plan.needs_answers":false} after Plan'),
+    summary: z.string().max(20000).optional().describe('One or two sentences on what the stage did'),
+    files: z.array(z.object({ path: z.string().max(4096), change: z.string().max(50) })).max(1000).optional()
+      .describe('Files touched: [{path, change: added|modified|deleted}]'),
+    commands: z.array(z.string().max(2000)).max(200).optional().describe('Short shell commands run in this stage'),
+    model_used: z.string().max(100).optional().describe('Model that actually ran the stage, if known'),
+  },
+  flow_event: {
+    run_id: RUN_ID,
+    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation']),
+    data: z.record(z.string(), z.unknown()).optional()
+      .describe('question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}'),
+  },
+  flow_finish: {
+    run_id: RUN_ID,
+    status: z.enum(['done', 'aborted', 'failed']),
+    summary: z.string().max(20000).optional().describe('Final summary of the run'),
+    unfixed: z.array(z.string().max(2000)).max(200).optional().describe('Problems left unfixed'),
+  },
+  flow_status: {
+    run_id: RUN_ID,
+  },
+};
+
+export const descriptions = {
+  flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.',
+  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known. Follow the returned directive; if stop is present, tell the user why and stop.',
+  flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason).',
+  flow_finish: 'Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.',
+  flow_status: 'Get the current stage and per-stage times of a run, e.g. after resuming a session. Send run_id.',
+};
+
+const round1 = (n) => Math.round(n * 10) / 10;
+const TIERS = ['high', 'mid', 'low'];
+
+class ToolError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
+function parseRunId(runId) {
+  const i = runId.indexOf('/');
+  if (i <= 0 || i === runId.length - 1) throw new ToolError('unknown_run', `unknown run: ${runId}`);
+  return [runId.slice(0, i), runId.slice(i + 1)];
+}
+
+function readVersion(pluginRoot) {
+  try { return JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version ?? '0.0.0'; } catch { return '0.0.0'; }
+}
+
+function modelFor(models, tier) {
+  if (!TIERS.includes(tier)) return 'session';
+  const m = models?.[tier];
+  return m && m !== 'inherit' ? m : 'session';
+}
+
+// A subagent file exists only when the tier maps to a real model (claude-code).
+function adjustDirective(d, run) {
+  if (d.kind !== 'stage') return d;
+  const configured = run.tool === 'claude-code' ? modelFor(run.models, d.tier) : 'session';
+  return configured === 'session' && d.subagent ? { ...d, subagent: null } : d;
+}
+
+function openStepEntry(run, d, at) {
+  const entry = {
+    id: d.step,
+    title: d.title,
+    status: 'running',
+    tier: d.tier,
+    subagent: d.subagent,
+    modelConfigured: run.tool === 'claude-code' ? modelFor(run.models, d.tier) : 'session',
+    attempt: d.attempt,
+    startedAt: at,
+    segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
+  };
+  startSegment(entry, 'agent', undefined, at);
+  run.steps.push(entry);
+  run.currentStep = d.step;
+  return entry;
+}
+
+function findEntry(run, step) {
+  for (let i = run.steps.length - 1; i >= 0; i--) {
+    if (run.steps[i].id === step && run.steps[i].status === 'running') return run.steps[i];
+  }
+  return null;
+}
+
+function activeEntry(run) {
+  return run.currentStep ? findEntry(run, run.currentStep) : null;
+}
+
+function wrap(name, fn) {
+  const schema = z.object(schemas[name]);
+  return async (input) => {
+    try {
+      const parsed = schema.safeParse(input ?? {});
+      if (!parsed.success) {
+        const msg = parsed.error.issues.map((i) => `${i.path.join('.') || '(input)'}: ${i.message}`).join('; ');
+        return { ok: false, error: 'invalid_input', message: msg };
+      }
+      return await fn(parsed.data);
+    } catch (e) {
+      const known = e instanceof ToolError || e?.code === 'unknown_run';
+      return { ok: false, error: known ? e.code : 'internal_error', message: String(e?.message ?? e) };
+    }
+  };
+}
+
+export function createTools({ pluginRoot, env = process.env, deps = {} }) {
+  const home = agentflowHome(env);
+  const runsDir = path.join(home, 'runs');
+  const now = () => (deps.now ? deps.now() : new Date());
+  const iso = () => now().toISOString();
+  const store = new RunStore(runsDir, { now });
+  const version = readVersion(pluginRoot);
+  let board = null; // kept for the life of the process while we own it
+
+  async function boardUrl(settings, warnings) {
+    if (board?.owner) return board.url;
+    try {
+      const ensure = deps.ensureBoard ?? realEnsureBoard;
+      const port = Number(settings?.options?.port) || 8787;
+      board = await ensure({ basePort: port, range: 10, runsDir, webDir: path.join(pluginRoot, 'dist', 'web'), home, version });
+      return board.url;
+    } catch (e) {
+      warnings.push({ message: `board not started: ${e?.message ?? e}` });
+      return board?.url ?? null;
+    }
+  }
+
+  // Load a running run and apply fn under update; finished runs are refused.
+  function mutate(runId, fn, { allowFinished = false } = {}) {
+    const [project, id] = parseRunId(runId);
+    let out;
+    store.update(project, id, (run) => {
+      if (!allowFinished && run.status !== 'running') throw new ToolError('run_finished', `run already finished (${run.status})`);
+      out = fn(run);
+    });
+    return out;
+  }
+
+  const flow_start = async (input) => {
+    const { skill, title, project_dir: projectDir, tool, task } = input;
+    if (!fs.existsSync(path.join(pluginRoot, 'skills', skill, 'flow.yaml'))) {
+      throw new ToolError('unknown_skill', `unknown skill: ${skill}`);
+    }
+    let cfg;
+    try {
+      cfg = loadConfig({ pluginRoot, projectDir, skill, tool, env });
+    } catch (e) {
+      throw new ToolError('config_error', e.message);
+    }
+    const warnings = [...cfg.warnings];
+
+    let reload = false;
+    if (tool === 'claude-code') {
+      try {
+        const gen = deps.generateAgents ?? realGenerateAgents;
+        const res = gen({ tool, agentsDir: path.join(toolDirs(env)['claude-code'], 'agents'), models: cfg.models });
+        reload = Boolean(res.firstTime || res.written.length > 0);
+        for (const s of res.skipped ?? []) warnings.push({ message: `subagent file not overwritten (${s.reason})`, path: s.file });
+      } catch (e) {
+        warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
+      }
+    } else {
+      warnings.push({ message: `subagent files are not generated for tool ${tool} in this version; all stages run in the main session` });
+    }
+
+    const url = await boardUrl(cfg.settings, warnings);
+
+    const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
+    const at = iso();
+    let directive;
+    store.update(created.project, created.id, (run) => {
+      run.models = { high: cfg.models.high, mid: cfg.models.mid, low: cfg.models.low };
+      if (task !== undefined) run.task = redact(task);
+      run.engine = initialState(cfg.flow);
+      directive = adjustDirective(firstStage(cfg.flow), run);
+      if (directive.kind === 'stage') openStepEntry(run, directive, at);
+      else run.currentStep = directive.step;
+    });
+
+    const stages = Object.entries(cfg.flow.steps).map(([step, s]) => ({ step, title: s.title, type: s.type, enabled: s.enabled !== false }));
+    return {
+      ok: true,
+      run_id: `${created.project}/${created.id}`,
+      project: created.project,
+      board_url: url,
+      directive,
+      stages,
+      agents_reload_needed: reload,
+      warnings,
+    };
+  };
+
+  const flow_step = async (input) => {
+    const at = iso();
+    return mutate(input.run_id, (run) => {
+      let entry = findEntry(run, input.step);
+      if (!entry) {
+        // Reported a stage the server did not start: record it anyway.
+        const s = run.flowSnapshot?.steps?.[input.step];
+        entry = {
+          id: input.step, title: s?.title ?? input.step, status: 'running', tier: s?.tier ?? 'inherit', subagent: null,
+          modelConfigured: 'session', attempt: (run.engine?.attempts?.[input.step] ?? 0) || 1, startedAt: at,
+          segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
+        };
+        run.steps.push(entry);
+      }
+      endOpenSegment(entry, at);
+      entry.status = input.status;
+      entry.endedAt = at;
+      entry.durationSeconds = round1((Date.parse(at) - Date.parse(entry.startedAt)) / 1000);
+      if (input.files) entry.files.push(...input.files.map((f) => ({ path: f.path, change: f.change })));
+      if (input.commands) entry.commands.push(...input.commands.map(redact));
+      if (input.model_used !== undefined) entry.modelUsed = input.model_used;
+      if (input.summary !== undefined) entry.summary = redact(input.summary);
+
+      const report = { step: input.step, status: input.status, durationSeconds: entry.durationSeconds };
+      if (input.vars) report.vars = input.vars;
+      const res = nextStage(run.flowSnapshot, run.engine, report);
+      run.engine = res.state;
+      entry.gateDecisions.push(...res.gateDecisions);
+      if (res.deviation) run.deviations.push({ ...res.deviation, at });
+
+      const directive = adjustDirective(res.directive, run);
+      const out = { ok: true, directive, attempt: directive.attempt ?? null, gate_decisions: res.gateDecisions };
+      if (res.deviation) out.deviation = res.deviation;
+      if (directive.kind === 'stage') {
+        openStepEntry(run, directive, at);
+      } else {
+        // End node reached: the run stays 'running' until flow_finish.
+        run.currentStep = directive.step;
+        run.steps.push({
+          id: directive.step, title: directive.title, status: directive.notify ? 'stopped' : 'done',
+          startedAt: at, endedAt: at, durationSeconds: 0,
+          segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
+        });
+        if (directive.notify) out.stop = { title: directive.title, notify: true };
+      }
+      return out;
+    });
+  };
+
+  const flow_event = async (input) => {
+    const at = iso();
+    const data = input.data ?? {};
+    const str = (v) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
+    const list = (arr, single) => (Array.isArray(arr) ? arr.map(str) : single !== undefined ? [str(single)] : []);
+    return mutate(input.run_id, (run) => {
+      const entry = activeEntry(run);
+      if (input.type === 'deviation') {
+        run.deviations.push({ at, step: run.currentStep, reason: redact(str(data.reason ?? data.text)) });
+        return { ok: true };
+      }
+      if (input.type === 'note') {
+        const note = { at, text: redact(str(data.text ?? data.note)) };
+        if (entry) (entry.notes ??= []).push(note);
+        else (run.notes ??= []).push(note);
+        return { ok: true };
+      }
+      if (!entry) throw new ToolError('no_active_step', 'no stage is running in this run');
+      if (input.type === 'question') {
+        startSegment(entry, 'waiting_answer', undefined, at);
+        for (const q of list(data.questions, data.question ?? data.text)) entry.questions.push({ text: redact(q), askedAt: at });
+      } else if (input.type === 'answer') {
+        startSegment(entry, 'agent', undefined, at);
+        const answers = list(data.answers, data.answer ?? data.text);
+        let i = 0;
+        for (const q of entry.questions) {
+          if (q.answeredAt) continue;
+          q.answeredAt = at;
+          if (i < answers.length) q.answer = redact(answers[i]);
+          i++;
+        }
+      } else if (input.type === 'approval_wait') {
+        startSegment(entry, 'waiting_approval', redact(str(data.command)), at);
+      } else if (input.type === 'approval_done') {
+        const open = entry.segments.find((s) => !s.endedAt);
+        const waiting = open?.kind === 'waiting_approval' ? open : null;
+        const waitSeconds = waiting ? round1((Date.parse(at) - Date.parse(waiting.startedAt)) / 1000) : 0;
+        startSegment(entry, 'agent', undefined, at);
+        const command = data.command !== undefined ? redact(str(data.command)) : (waiting?.detail ?? '');
+        entry.approvals.push({ command, waitSeconds });
+      }
+      return { ok: true };
+    });
+  };
+
+  const flow_finish = async (input) => {
+    const at = iso();
+    mutate(input.run_id, (run) => {
+      for (const s of run.steps) {
+        if (s.status !== 'running') continue;
+        endOpenSegment(s, at);
+        s.status = input.status;
+        s.endedAt = at;
+        s.durationSeconds = round1((Date.parse(at) - Date.parse(s.startedAt)) / 1000);
+      }
+      run.status = input.status;
+      run.currentStep = null;
+      run.finishedAt = at;
+      if (input.summary !== undefined) run.summary = redact(input.summary);
+      if (input.unfixed) run.unfixed = input.unfixed.map(redact);
+    });
+    return { ok: true, board_url: board?.url ?? null };
+  };
+
+  const flow_status = async (input) => {
+    const [project, id] = parseRunId(input.run_id);
+    const run = store.get(project, id);
+    if (!run) throw new ToolError('unknown_run', `unknown run: ${input.run_id}`);
+    return {
+      ok: true,
+      status: run.status,
+      current: run.currentStep,
+      steps: run.steps.map((s) => ({ step: s.id, status: s.status, attempt: s.attempt, totals: stepTotals(s) })),
+    };
+  };
+
+  return {
+    flow_start: wrap('flow_start', flow_start),
+    flow_step: wrap('flow_step', flow_step),
+    flow_event: wrap('flow_event', flow_event),
+    flow_finish: wrap('flow_finish', flow_finish),
+    flow_status: wrap('flow_status', flow_status),
+  };
+}
