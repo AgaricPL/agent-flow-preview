@@ -14480,6 +14480,7 @@ function validateFlow(doc, sourceText) {
 }
 
 // server/config/load.js
+var GLOBAL_ONLY_OPTIONS = ["port", "retention_days"];
 var isPlain2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function leaves(obj, prefix, out = {}) {
   for (const [k, v] of Object.entries(obj)) {
@@ -14579,6 +14580,18 @@ function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.env }) 
       const line = proj.parsed.lineOf(["tools"]);
       if (line) w.line = line;
       warnings.push(w);
+    }
+    if (isPlain2(projSettings.options)) {
+      const options = { ...projSettings.options };
+      for (const key of GLOBAL_ONLY_OPTIONS) {
+        if (!(key in options)) continue;
+        delete options[key];
+        const w = { message: `options.${key} ignored in project layer (global only, set it in ~/.agentflow/settings.yaml)`, path: projSettingsFile };
+        const line = proj.parsed.lineOf(["options", key]);
+        if (line) w.line = line;
+        warnings.push(w);
+      }
+      projSettings.options = options;
     }
     settings = deepMerge(settings, projSettings);
     stamp(origins, "settings", projSettings, "project");

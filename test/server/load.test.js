@@ -47,9 +47,23 @@ test('user settings flow section overrides flow; project wins over user', () => 
 
 test('project settings options override with origin project', () => {
   const c = loadConfig({ ...base, projectDir: fixture('proj-opts'), env: empty });
-  assert.equal(c.settings.options.port, 9000);
-  assert.equal(c.origins['settings.options.port'], 'project');
+  assert.equal(c.settings.options.notifications, false);
+  assert.equal(c.origins['settings.options.notifications'], 'project');
+  assert.equal(c.origins['settings.options.split_tasks'], 'plugin');
+});
+
+test('project layer cannot change options.port or options.retention_days', () => {
+  const c = loadConfig({ ...base, projectDir: fixture('proj-opts'), env: empty });
+  assert.equal(c.settings.options.port, 8787);
+  assert.equal(c.settings.options.retention_days, 60);
+  assert.equal(c.origins['settings.options.port'], 'plugin');
   assert.equal(c.origins['settings.options.retention_days'], 'plugin');
+  for (const key of ['port', 'retention_days']) {
+    const w = c.warnings.find((x) => x.message.includes(`options.${key} ignored in project layer`));
+    assert.ok(w, key);
+    assert.ok(w.path.endsWith('settings.yaml'));
+    assert.ok(w.line > 0);
+  }
 });
 
 test('project layer cannot change tier->model mapping', () => {

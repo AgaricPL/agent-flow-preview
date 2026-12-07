@@ -168,7 +168,9 @@ then the project's `<project>/.agentflow/settings.yaml` (options) and
 example `steps: { verify: { tier: mid } }`). If a merged flow is invalid, the
 plugin flow is used and a warning is reported. The tier-to-model mapping
 (`tools.*`) is read only from the global file: a project may change the tier of
-a stage, but never which model a tier uses.
+a stage, but never which model a tier uses. `options.port` and
+`options.retention_days` are global only as well (one board and one runs folder
+serve all projects); in a project file they are ignored with a warning.
 
 ## Privacy and security
 

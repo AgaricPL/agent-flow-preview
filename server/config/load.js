@@ -5,6 +5,9 @@ import { agentflowHome } from '../paths.js';
 import { parseWithLines } from '../flow/lines.js';
 import { validateFlow, checkSettingsShape, shapeIssues } from '../flow/validate.js';
 
+// Options that affect every project on the machine (one board, one runs store).
+const GLOBAL_ONLY_OPTIONS = ['port', 'retention_days'];
+
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function leaves(obj, prefix, out = {}) {
@@ -119,7 +122,19 @@ export function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.
       if (line) w.line = line;
       warnings.push(w);
     }
-    // Project options etc. apply; tools stay global-only.
+    if (isPlain(projSettings.options)) {
+      const options = { ...projSettings.options };
+      for (const key of GLOBAL_ONLY_OPTIONS) {
+        if (!(key in options)) continue;
+        delete options[key];
+        const w = { message: `options.${key} ignored in project layer (global only, set it in ~/.agentflow/settings.yaml)`, path: projSettingsFile };
+        const line = proj.parsed.lineOf(['options', key]);
+        if (line) w.line = line;
+        warnings.push(w);
+      }
+      projSettings.options = options;
+    }
+    // Other project options apply; tools and global-only options stay global.
     settings = deepMerge(settings, projSettings);
     stamp(origins, 'settings', projSettings, 'project');
   }
