@@ -60,6 +60,8 @@ export const descriptions = {
   flow_status: 'Get the current stage and per-stage times of a run, e.g. after resuming a session. Send run_id.',
 };
 
+const redactVars = (vars) => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, redact(v)]));
+
 const round1 = (n) => Math.round(n * 10) / 10;
 const TIERS = ['high', 'mid', 'low'];
 
@@ -209,7 +211,8 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   }
 
   const flow_start = async (input) => {
-    const { skill, title, project_dir: projectDir, tool, task } = input;
+    const { skill, project_dir: projectDir, tool, task } = input;
+    const title = redact(input.title);
     if (!fs.existsSync(path.join(pluginRoot, 'skills', skill, 'flow.yaml'))) {
       throw new ToolError('unknown_skill', `unknown skill: ${skill}`);
     }
@@ -289,11 +292,11 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       entry.durationSeconds = round1((Date.parse(at) - Date.parse(entry.startedAt)) / 1000);
       if (input.files) entry.files.push(...input.files.map((f) => ({ path: f.path, change: f.change })));
       if (input.commands) entry.commands.push(...input.commands.map(redact));
-      if (input.model_used !== undefined) entry.modelUsed = input.model_used;
+      if (input.model_used !== undefined) entry.modelUsed = redact(input.model_used);
       if (input.summary !== undefined) entry.summary = redact(input.summary);
 
       const report = { step: input.step, status: input.status, durationSeconds: entry.durationSeconds };
-      if (input.vars) report.vars = input.vars;
+      if (input.vars) report.vars = redactVars(input.vars);
       const res = nextStage(run.flowSnapshot, run.engine, report);
       run.engine = res.state;
       entry.gateDecisions.push(...res.gateDecisions);

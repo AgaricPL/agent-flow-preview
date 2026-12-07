@@ -45110,6 +45110,7 @@ var descriptions = {
   flow_finish: "Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.",
   flow_status: "Get the current stage and per-stage times of a run, e.g. after resuming a session. Send run_id."
 };
+var redactVars = (vars) => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, redact(v)]));
 var round12 = (n) => Math.round(n * 10) / 10;
 var TIERS2 = ["high", "mid", "low"];
 var ToolError = class extends Error {
@@ -45249,7 +45250,8 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     return out;
   }
   const flow_start = async (input2) => {
-    const { skill, title, project_dir: projectDir, tool, task } = input2;
+    const { skill, project_dir: projectDir, tool, task } = input2;
+    const title = redact(input2.title);
     if (!fs9.existsSync(path8.join(pluginRoot2, "skills", skill, "flow.yaml"))) {
       throw new ToolError("unknown_skill", `unknown skill: ${skill}`);
     }
@@ -45322,10 +45324,10 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       entry.durationSeconds = round12((Date.parse(at) - Date.parse(entry.startedAt)) / 1e3);
       if (input2.files) entry.files.push(...input2.files.map((f) => ({ path: f.path, change: f.change })));
       if (input2.commands) entry.commands.push(...input2.commands.map(redact));
-      if (input2.model_used !== void 0) entry.modelUsed = input2.model_used;
+      if (input2.model_used !== void 0) entry.modelUsed = redact(input2.model_used);
       if (input2.summary !== void 0) entry.summary = redact(input2.summary);
       const report = { step: input2.step, status: input2.status, durationSeconds: entry.durationSeconds };
-      if (input2.vars) report.vars = input2.vars;
+      if (input2.vars) report.vars = redactVars(input2.vars);
       const res = nextStage(run.flowSnapshot, run.engine, report);
       run.engine = res.state;
       entry.gateDecisions.push(...res.gateDecisions);

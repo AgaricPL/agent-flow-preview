@@ -331,6 +331,25 @@ test('commands are redacted in run file', async () => {
   assert.deepEqual(run.steps[0].commands, ['curl -H "Authorization: Bearer ***" x?token=***']);
 });
 
+test('title, task, vars string values and model_used are redacted before persistence', async () => {
+  const { tools, tmpProj, runFile, env } = setup();
+  const s = await tools.flow_start({ title: 'Rotate token=TITLESECRET now', task: 'use password=TASKSECRET', project_dir: tmpProj });
+  assert.equal(s.ok, true, s.message);
+  assert.doesNotMatch(s.run_id, /titlesecret/i);
+  await tools.flow_step({
+    run_id: s.run_id, step: 'gather', status: 'done',
+    vars: { 'tests.result': 'pass', note: 'api_key=VARSECRET', n: 3, b: true },
+    model_used: 'sk-MODELSECRET0123456789abcd',
+  });
+  const run = runFile(s.run_id);
+  const text = JSON.stringify(run);
+  for (const secret of ['TITLESECRET', 'TASKSECRET', 'VARSECRET', 'MODELSECRET']) assert.ok(!text.includes(secret), secret);
+  assert.equal(run.title, 'Rotate token=*** now');
+  assert.equal(run.steps[0].modelUsed, '***');
+  const listed = readdirSync(join(env.AGENTFLOW_HOME, 'runs', s.project)).join(' ');
+  assert.doesNotMatch(listed, /titlesecret/i);
+});
+
 test('question/answer events create waiting_answer segment', async () => {
   const { tools, tmpProj, runFile, tick } = setup();
   const { run_id: id } = await tools.flow_start({ title: 'QA', project_dir: tmpProj });
