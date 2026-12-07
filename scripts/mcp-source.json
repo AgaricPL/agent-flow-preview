@@ -1,7 +1,12 @@
 {
-  "agentflow": {
+  "claude": {
     "type": "stdio",
     "command": "node",
     "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server/main.js"]
+  },
+  "cursor": {
+    "type": "stdio",
+    "command": "node",
+    "args": ["${CURSOR_PLUGIN_ROOT}/dist/server/main.js"]
   }
 }

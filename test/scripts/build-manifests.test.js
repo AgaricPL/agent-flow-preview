@@ -22,10 +22,11 @@ test('mcp.json and .mcp.json are generated from one source', async () => {
   await buildManifests(tmpRepo);
   const a = JSON.parse(await read(tmpRepo, 'mcp.json'));
   const b = JSON.parse(await read(tmpRepo, '.mcp.json'));
-  assert.deepEqual(a.mcpServers.agentflow, b.mcpServers.agentflow);
   assert.equal(a.mcpServers.agentflow.type, 'stdio');
   assert.equal(a.mcpServers.agentflow.command, 'node');
-  assert.match(a.mcpServers.agentflow.args[0], /^\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/server\/main\.js$/);
+  assert.match(a.mcpServers.agentflow.args[0], /^\$\{CURSOR_PLUGIN_ROOT\}\/dist\/server\/main\.js$/);
+  assert.match(b.mcpServers.agentflow.args[0], /^\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/server\/main\.js$/);
+  assert.notEqual(a.mcpServers.agentflow.args[0], b.mcpServers.agentflow.args[0]);
 });
 
 test('only mcp.json carries the $schema', async () => {
@@ -43,4 +44,13 @@ test('committed manifests match the generator output', async () => {
   for (const f of ['mcp.json', '.mcp.json']) {
     assert.equal(await read(realRoot, f), await read(tmpRepo, f));
   }
+});
+
+test('cursor plugin manifest points at mcp.json and matches the package version', async () => {
+  const plugin = JSON.parse(await read(realRoot, '.cursor-plugin/plugin.json'));
+  const pkg = JSON.parse(await read(realRoot, 'package.json'));
+  assert.equal(plugin.name, 'agent-flow-preview');
+  assert.equal(plugin.version, pkg.version);
+  assert.equal(plugin.skills, './skills/');
+  assert.equal(plugin.mcpServers, 'mcp.json');
 });
