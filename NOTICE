@@ -1,0 +1,7 @@
+agent-flow-preview
+Licensed under the MIT License (see LICENSE).
+
+Third-party components:
+
+- elkjs (https://github.com/kieler/elkjs), Eclipse Public License 2.0 (EPL-2.0).
+  Used for graph layout of the flow board.
