@@ -16,6 +16,12 @@ const get = (port, path) => new Promise((resolve, reject) => {
     let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: b }));
   }).on('error', reject);
 });
+const getHost = (port, path, host) => new Promise((resolve, reject) => {
+  const req = http.get({ host: '127.0.0.1', port, path, setHost: host !== null, headers: host === null ? {} : { host } }, (res) => {
+    let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+  });
+  req.on('error', reject);
+});
 const getJson = async (port, path) => JSON.parse((await get(port, path)).body);
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
@@ -207,4 +213,24 @@ test('concurrent ensureBoard on the same port yields one board and one owner', a
     assert.equal(new Set(rs.map((r) => r.url)).size, 1);
     assert.equal(rs.filter((r) => r.owner).length, 1);
   } finally { for (const r of rs) await r.close(); }
+});
+
+test('requests with a foreign Host header are refused (DNS rebinding)', async () => {
+  const o = opts();
+  new RunStore(o.runsDir).create(init());
+  const s = await startBoardServer({ port: 0, ...o });
+  try {
+    for (const p of ['/', '/index.html', '/api/runs', '/api/health', '/api/stream', '/api/runs/a/b']) {
+      for (const host of [`evil.example:${s.port}`, 'evil.example', `127.0.0.1:${s.port + 1}`, `localhost.evil.example:${s.port}`, null]) {
+        const r = await getHost(s.port, p, host);
+        // Node itself answers 400 to a request without Host (requireHostHeader).
+        assert.equal(r.status, host === null ? 400 : 403, `${p} with Host ${host}`);
+        assert.doesNotMatch(r.body, /BOARD|"title"/);
+      }
+    }
+    for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `LOCALHOST:${s.port}`]) {
+      assert.equal((await getHost(s.port, '/api/runs', host)).status, 200, host);
+      assert.equal((await getHost(s.port, '/', host)).status, 200, host);
+    }
+  } finally { await s.close(); }
 });

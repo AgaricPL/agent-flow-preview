@@ -44808,7 +44808,12 @@ data: ${JSON.stringify({ project, id })}
       res.end(buf);
     });
   }
+  let allowedHosts = /* @__PURE__ */ new Set();
   const server2 = http.createServer((req, res) => {
+    if (!allowedHosts.has(String(req.headers.host ?? "").toLowerCase())) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+      return res.end("forbidden host");
+    }
     let pathname;
     try {
       pathname = new URL(req.url, "http://127.0.0.1").pathname;
@@ -44882,6 +44887,7 @@ data: ${JSON.stringify({ project, id })}
   }, pingMs);
   ping.unref?.();
   const actual = server2.address().port;
+  allowedHosts = /* @__PURE__ */ new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
   return {
     port: actual,
     clientCount: () => clients.size,

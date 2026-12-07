@@ -78,7 +78,14 @@ export async function startBoardServer({ port, runsDir, webDir, version, pingMs 
     });
   }
 
+  // DNS rebinding guard: a page on another origin can resolve its own name to
+  // 127.0.0.1, but its requests still carry that name in Host.
+  let allowedHosts = new Set();
   const server = http.createServer((req, res) => {
+    if (!allowedHosts.has(String(req.headers.host ?? '').toLowerCase())) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('forbidden host');
+    }
     let pathname;
     try { pathname = new URL(req.url, 'http://127.0.0.1').pathname; } catch { res.writeHead(400); return res.end(); }
     if (pathname === '/api/health') return sendJson(res, 200, { app: 'agentflow', version, clients: clients.size });
@@ -124,6 +131,7 @@ export async function startBoardServer({ port, runsDir, webDir, version, pingMs 
   ping = setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, pingMs);
   ping.unref?.();
   const actual = server.address().port;
+  allowedHosts = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
 
   return {
     port: actual,
