@@ -44025,7 +44025,7 @@ function toolDirs(env = process.env) {
   const home2 = os.homedir();
   return {
     "claude-code": env.CLAUDE_CONFIG_DIR || path.join(home2, ".claude"),
-    cursor: path.join(home2, ".cursor")
+    cursor: env.CURSOR_CONFIG_DIR || path.join(home2, ".cursor")
   };
 }
 var WIN_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
@@ -45147,7 +45147,7 @@ function readVersion(pluginRoot2) {
   }
 }
 function configuredModel(run, tier) {
-  if (!TIERS2.includes(tier) || run.tool !== "claude-code" || !run.agentsLoaded?.[tier]) return "session";
+  if (!TIERS2.includes(tier) || !AGENT_TOOLS.includes(run.tool) || !run.agentsLoaded?.[tier]) return "session";
   const m = run.models?.[tier];
   return m && m !== "inherit" ? m : "session";
 }
@@ -45284,11 +45284,11 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     }
     let reload = false;
     const agentsLoaded = { high: false, mid: false, low: false };
-    if (tool === "claude-code") {
+    if (AGENT_TOOLS.includes(tool)) {
       try {
         const gen = deps.generateAgents ?? generateAgents;
-        const res = gen({ tool, agentsDir: path8.join(toolDirs(env)["claude-code"], "agents"), models: cfg.models });
-        reload = Boolean(res.firstTime || res.written.length > 0);
+        const res = gen({ tool, agentsDir: path8.join(toolDirs(env)[tool], "agents"), models: cfg.models });
+        reload = res.written.length > 0;
         if (reload) wroteAgentsThisProcess = true;
         const skippedTiers = /* @__PURE__ */ new Set();
         for (const s of res.skipped ?? []) {
@@ -45297,6 +45297,9 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
           if (m) skippedTiers.add(m[1]);
         }
         if (!wroteAgentsThisProcess) for (const t of TIERS2) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== "inherit";
+        if (tool === "cursor" && TIERS2.every((t) => cfg.models[t] === "inherit")) {
+          warnings.push({ message: "cursor model tiers are inherit; stages run in the main session until tools.cursor.models is set in ~/.agentflow/settings.yaml" });
+        }
       } catch (e) {
         warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
       }

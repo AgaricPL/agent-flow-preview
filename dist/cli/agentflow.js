@@ -14303,7 +14303,7 @@ function toolDirs(env = process.env) {
   const home = os.homedir();
   return {
     "claude-code": env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"),
-    cursor: path.join(home, ".cursor")
+    cursor: env.CURSOR_CONFIG_DIR || path.join(home, ".cursor")
   };
 }
 var WIN_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
