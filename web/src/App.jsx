@@ -6,6 +6,7 @@ import RunList from './components/RunList.jsx';
 import FlowDiagram from './components/FlowDiagram.jsx';
 import DetailPanel from './components/DetailPanel.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
+import DisabledToggle, { loadShowDisabled, saveShowDisabled } from './components/DisabledToggle.jsx';
 
 function RunHeader({ run, now }) {
   const t = sumTotals(run.steps || [], now);
@@ -43,6 +44,8 @@ function RunHeader({ run, now }) {
 export default function App() {
   const { runs, run, selected, select, error, connected } = useRuns();
   const [step, setStep] = useState(null);
+  const [showDisabled, setShowDisabled] = useState(loadShowDisabled);
+  const toggleDisabled = useCallback((on) => { setShowDisabled(on); saveShowDisabled(on); }, []);
   const anyRunning = Boolean(runs?.some((r) => r.status === 'running'));
   const now = useNow(anyRunning);
 
@@ -60,6 +63,7 @@ export default function App() {
           <span className={`conn${connected ? ' is-on' : ''}`} title={connected ? 'Live updates on' : 'Reconnecting…'}>
             {connected ? 'live' : 'offline'}
           </span>
+          <DisabledToggle on={showDisabled} onChange={toggleDisabled} />
           <ThemeToggle />
         </div>
       </header>
@@ -73,7 +77,7 @@ export default function App() {
           <>
             <RunHeader run={run} now={now} />
             <div className="diagram">
-              <FlowDiagram run={run} now={now} selectedStep={step} onSelect={setStep} />
+              <FlowDiagram run={run} now={now} selectedStep={step} onSelect={setStep} hideDisabled={!showDisabled} />
             </div>
           </>
         ) : (

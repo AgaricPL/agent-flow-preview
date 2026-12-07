@@ -97,3 +97,49 @@ test('tolerates a run without snapshot or steps', () => {
   assert.equal(g.nodes.length, 1);
   assert.equal(g.edges.length, 0);
 });
+
+test('hideDisabled drops disabled stages and re-wires edges through them', () => {
+  const g = toGraph(live(), { hideDisabled: true });
+  assert.equal(g.nodes.length, 11);
+  for (const id of ['git_prep', 'commit', 'pull_request']) assert.equal(node(g, id), undefined, id);
+  assert.ok(g.nodes.every((n) => !n.data.disabled));
+  // No edge touches a hidden node; the chain is replaced by one edge.
+  const ids = new Set(g.nodes.map((n) => n.id));
+  assert.ok(g.edges.every((e) => ids.has(e.source) && ids.has(e.target)));
+  assert.equal(g.edges.length, 11);
+  const planImpl = edge(g, 'plan', 'impl');
+  assert.equal(planImpl.data.kind, 'next');
+  assert.equal(planImpl.label, undefined);
+  assert.deepEqual(planImpl.data.via, ['git_prep']);
+  assert.equal(planImpl.data.taken, true); // plan -> git_prep -> impl were both taken
+  const summaryDone = edge(g, 'summary', 'done');
+  assert.deepEqual(summaryDone.data.via, ['commit', 'pull_request']);
+  assert.equal(summaryDone.data.taken, false);
+  // Unaffected edges keep their state; the live edge stays live.
+  assert.equal(edge(g, 'retries_left', 'fix').data.live, true);
+  assert.equal(g.edges.filter((e) => e.data.live).length, 1);
+  // Every visible node except the start has an incoming edge: the graph stays connected.
+  for (const n of g.nodes) if (n.id !== 'gather') assert.ok(g.edges.some((e) => e.target === n.id), n.id);
+});
+
+test('hideDisabled keeps the default off and carries live through a hidden chain', () => {
+  assert.equal(toGraph(live()).nodes.length, 14);
+  const run = live();
+  // A run whose current step is impl, reached from plan through the disabled git_prep.
+  run.steps = run.steps.filter((s) => ['gather', 'plan'].includes(s.id));
+  run.steps.push({ id: 'impl', status: 'running', segments: [{ kind: 'agent', startedAt: '2026-12-07T10:05:00Z' }] });
+  run.currentStep = 'impl';
+  const g = toGraph(run, { hideDisabled: true });
+  assert.equal(edge(g, 'plan', 'impl').data.live, true);
+  assert.equal(edge(g, 'plan', 'impl').data.taken, true);
+  assert.equal(g.edges.filter((e) => e.data.live).length, 1);
+});
+
+test('hideDisabled keeps a disabled stage that has run entries', () => {
+  const run = live();
+  run.steps.push({ id: 'commit', status: 'done', segments: [] });
+  const g = toGraph(run, { hideDisabled: true });
+  assert.ok(node(g, 'commit'));
+  assert.ok(edge(g, 'summary', 'commit'));
+  assert.deepEqual(edge(g, 'commit', 'done').data.via, ['pull_request']);
+});

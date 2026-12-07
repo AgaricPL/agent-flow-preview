@@ -73,7 +73,49 @@ function pathBetween(steps, from, to) {
   return null;
 }
 
-export function toGraph(run, { now } = {}) {
+// Remove the hidden nodes and replace every edge chain that runs through them
+// by one edge from the visible source to the first visible target. The new
+// edge is taken when the whole chain was taken, live when any part was live,
+// and lists the hidden steps it passes in data.via.
+function hideNodes(nodes, edges, hidden) {
+  if (!hidden.size) return { nodes, edges };
+  const outOf = new Map();
+  for (const e of edges) {
+    if (!outOf.has(e.source)) outOf.set(e.source, []);
+    outOf.get(e.source).push(e);
+  }
+  const out = new Map();
+  for (const e of edges) {
+    if (hidden.has(e.source)) continue;
+    if (!hidden.has(e.target)) { out.set(e.id, e); continue; }
+    const via = [];
+    let taken = e.data.taken;
+    let live = e.data.live;
+    let cur = e;
+    while (cur && hidden.has(cur.target) && !via.includes(cur.target) && via.length < 60) {
+      via.push(cur.target);
+      cur = (outOf.get(cur.target) || [])[0];
+      if (cur) { taken = taken && cur.data.taken; live = live || cur.data.live; }
+    }
+    if (!cur || hidden.has(cur.target)) continue; // dead end or a loop of hidden stages
+    const id = `${e.source}->${cur.target}:${e.data.kind}`;
+    const prev = out.get(id);
+    out.set(id, {
+      ...e,
+      id,
+      target: cur.target,
+      data: {
+        kind: e.data.kind,
+        taken: Boolean(taken || prev?.data.taken),
+        live: Boolean(live || prev?.data.live),
+        via,
+      },
+    });
+  }
+  return { nodes: nodes.filter((n) => !hidden.has(n.id)), edges: [...out.values()] };
+}
+
+export function toGraph(run, { now, hideDisabled = false } = {}) {
   const steps = run?.flowSnapshot?.steps;
   if (!steps || typeof steps !== 'object') return { nodes: [], edges: [] };
   const entries = Array.isArray(run.steps) ? run.steps : [];
@@ -121,5 +163,8 @@ export function toGraph(run, { now } = {}) {
   if (running && last && last.id === run.currentStep && lastPath?.length) {
     index.get(lastPath[lastPath.length - 1]).data.live = true;
   }
-  return { nodes, edges };
+  if (!hideDisabled) return { nodes, edges };
+  // Disabled stages that never ran are hidden; edges are re-wired around them.
+  const hidden = new Set(nodes.filter((n) => n.data.disabled && n.data.entries === 0).map((n) => n.id));
+  return hideNodes(nodes, edges, hidden);
 }

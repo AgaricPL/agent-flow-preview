@@ -1,17 +1,31 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType } from '@xyflow/react';
 import { toGraph } from '../flow/toGraph.js';
 import { layout, shapeKey } from '../flow/layout.js';
+import { initialViewport } from '../flow/viewport.js';
 import StageNode from './StageNode.jsx';
 import GateNode from './GateNode.jsx';
 import EndNode from './EndNode.jsx';
 
 const nodeTypes = { stage: StageNode, gate: GateNode, end: EndNode };
+const READABLE_ZOOM = 0.7;
 
-export default function FlowDiagram({ run, now, selectedStep, onSelect }) {
-  const graph = useMemo(() => toGraph(run, { now }), [run, now]);
+export default function FlowDiagram({ run, now, selectedStep, onSelect, hideDisabled = true }) {
+  const graph = useMemo(() => toGraph(run, { now, hideDisabled }), [run, now, hideDisabled]);
   const key = useMemo(() => shapeKey(graph.nodes, graph.edges), [graph]);
   const [laid, setLaid] = useState(null);
+  const boxRef = useRef(null);
+  const [size, setSize] = useState(null);
+
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return undefined;
+    const measure = () => { const r = el.getBoundingClientRect(); setSize((s) => (s && s.w === r.width && s.h === r.height ? s : { w: r.width, h: r.height })); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -48,25 +62,37 @@ export default function FlowDiagram({ run, now, selectedStep, onSelect }) {
     selectable: false,
   })), [graph]);
 
-  if (!nodes) return <div className="diagram-empty muted">Laying out…</div>;
+  const focusId = graph.nodes.find((n) => n.data.active)?.id ?? run.currentStep ?? null;
+  // Computed once per layout (ReactFlow is keyed by the flow shape), so live
+  // updates never move the user's viewport.
+  const ready = Boolean(nodes && size && size.w > 0 && size.h > 0);
+  const viewport = useMemo(
+    () => (ready ? initialViewport({ nodes, width: size.w, height: size.h, minZoom: READABLE_ZOOM, focusId }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ready, key],
+  );
+
   return (
-    <ReactFlow
-      key={key}
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      fitView
-      fitViewOptions={{ padding: 0.15 }}
-      minZoom={0.2}
-      maxZoom={1.75}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      elementsSelectable
-      onNodeClick={(_, n) => onSelect(n.id)}
-      onPaneClick={() => onSelect(null)}
-    >
-      <Background gap={20} size={1} />
-      <Controls showInteractive={false} />
-    </ReactFlow>
+    <div ref={boxRef} className="diagram-box">
+      {!ready || !viewport ? <div className="diagram-empty muted">Laying out…</div> : (
+        <ReactFlow
+          key={key}
+          defaultViewport={viewport}
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          minZoom={0.2}
+          maxZoom={1.75}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable
+          onNodeClick={(_, n) => onSelect(n.id)}
+          onPaneClick={() => onSelect(null)}
+        >
+          <Background gap={20} size={1} />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+      )}
+    </div>
   );
 }
