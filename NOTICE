@@ -5,3 +5,15 @@ Third-party components:
 
 - elkjs (https://github.com/kieler/elkjs), Eclipse Public License 2.0 (EPL-2.0).
   Used for graph layout of the flow board.
+
+The prebuilt board in dist/web bundles these open-source packages:
+
+- react, react-dom, scheduler (https://github.com/facebook/react), MIT License.
+- @xyflow/react, @xyflow/system (https://github.com/xyflow/xyflow), MIT License.
+- zustand (https://github.com/pmndrs/zustand), MIT License.
+- classcat (https://github.com/jorgebucaran/classcat), MIT License.
+- react-compiler-runtime (https://github.com/facebook/react), MIT License.
+- d3-drag, d3-zoom, d3-selection, d3-interpolate, d3-color, d3-dispatch,
+  d3-timer, d3-transition (https://github.com/d3), ISC License.
+- d3-ease (https://github.com/d3/d3-ease), BSD 3-Clause License.
+- elkjs (see above), Eclipse Public License 2.0 (EPL-2.0).
