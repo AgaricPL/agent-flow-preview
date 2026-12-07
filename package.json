@@ -26,5 +26,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "^8.4.1"
+  },
+  "bin": {
+    "agentflow": "cli/agentflow.js"
   }
 }
