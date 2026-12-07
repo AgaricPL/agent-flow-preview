@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { doctor, main } from '../../cli/agentflow.js';
+import { doctor, main, basePortOf } from '../../cli/agentflow.js';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -53,6 +53,14 @@ test('main with unknown command prints usage and returns 1', async () => {
   const code = await main(['bogus'], {}, { log: (s) => lines.push(s) });
   assert.equal(code, 1);
   assert.match(lines.join('\n'), /Usage/);
+});
+
+test('basePortOf falls back to 8787 when options.port is missing or invalid', () => {
+  assert.equal(basePortOf(undefined), 8787);
+  assert.equal(basePortOf({}), 8787);
+  assert.equal(basePortOf({ options: {} }), 8787);
+  assert.equal(basePortOf({ options: { port: 'abc' } }), 8787);
+  assert.equal(basePortOf({ options: { port: 9100 } }), 9100);
 });
 
 test('bundled CLI runs doctor from a copy without node_modules', () => {

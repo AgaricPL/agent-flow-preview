@@ -35,6 +35,10 @@ function probeBoard(port, timeoutMs = 800) {
   });
 }
 
+export function basePortOf(settings) {
+  return Number(settings?.options?.port) || 8787;
+}
+
 function isDir(p) {
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
 }
@@ -59,7 +63,7 @@ export async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix 
   } catch (e) {
     configWarnings = [{ message: e.message }];
   }
-  const start = basePort ?? Number(cfg?.settings?.options?.port) ?? 8787;
+  const start = basePort ?? basePortOf(cfg?.settings);
   let url = null;
   for (let port = start; port < start + RANGE && !url; port++) {
     if (await probeBoard(port)) url = `http://127.0.0.1:${port}`;
@@ -95,7 +99,7 @@ async function openCommand(env, io) {
   const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8'));
   // The board's own open step skips when clients are connected; `open` always opens, so do it here.
   const board = await ensureBoard({
-    basePort: Number(cfg.settings?.options?.port) || 8787,
+    basePort: basePortOf(cfg.settings),
     range: RANGE,
     runsDir: path.join(home, 'runs'),
     webDir: path.join(PLUGIN_ROOT, 'dist', 'web'),
