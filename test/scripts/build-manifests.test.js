@@ -25,7 +25,7 @@ test('mcp.json and .mcp.json are generated from one source', async () => {
   assert.deepEqual(a.mcpServers.agentflow, b.mcpServers.agentflow);
   assert.equal(a.mcpServers.agentflow.type, 'stdio');
   assert.equal(a.mcpServers.agentflow.command, 'node');
-  assert.match(a.mcpServers.agentflow.args[0], /server\/mcp\/main\.js$/);
+  assert.match(a.mcpServers.agentflow.args[0], /^\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/server\/main\.js$/);
 });
 
 test('only mcp.json carries the $schema', async () => {

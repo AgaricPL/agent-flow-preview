@@ -1,11 +1,15 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import Ajv from 'ajv';
 import { parseWithLines } from './lines.js';
+import { findPluginRoot } from '../paths.js';
 
-const readJson = (rel) => JSON.parse(fs.readFileSync(new URL(rel, import.meta.url), 'utf8'));
+// Resolved from the plugin root so the same code works from the sources and the bundles.
+const schemasDir = path.join(findPluginRoot(import.meta.url), 'schemas');
+const readJson = (name) => JSON.parse(fs.readFileSync(path.join(schemasDir, name), 'utf8'));
 const ajv = new Ajv({ allErrors: true, strict: true, strictRequired: false });
-const checkShape = ajv.compile(readJson('../../schemas/flow.schema.json'));
-export const checkSettingsShape = ajv.compile(readJson('../../schemas/settings.schema.json'));
+const checkShape = ajv.compile(readJson('flow.schema.json'));
+export const checkSettingsShape = ajv.compile(readJson('settings.schema.json'));
 
 export const GATE_VARS = new Set([
   'tests.result', 'tests.failed', 'attempt', 'files_changed', 'git.dirty', 'stage.duration', 'plan.needs_answers',

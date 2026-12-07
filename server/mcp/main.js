@@ -2,13 +2,12 @@
 // MCP stdio entry: registers the five agentflow tools.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createTools, schemas, descriptions } from './tools.js';
-import { agentflowHome } from '../paths.js';
+import { agentflowHome, findPluginRoot } from '../paths.js';
 
-const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const pluginRoot = findPluginRoot(import.meta.url);
 const home = agentflowHome(process.env);
 
 function log(kind, err) {

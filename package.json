@@ -11,7 +11,8 @@
     "test": "node --test",
     "build:manifests": "node scripts/build-manifests.js",
     "check:private": "node scripts/check-private.js",
-    "build:web": "vite build web --outDir ../dist/web --emptyOutDir"
+    "build:web": "vite build web --outDir ../dist/web --emptyOutDir",
+    "build:server": "node scripts/build-server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -23,11 +24,12 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@xyflow/react": "^13.0.3",
     "elkjs": "^0.12.2",
+    "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "^8.4.1"
   },
   "bin": {
-    "agentflow": "cli/agentflow.js"
+    "agentflow": "dist/cli/agentflow.js"
   }
 }

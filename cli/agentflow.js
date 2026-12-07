@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentflowHome, toolDirs } from '../server/paths.js';
+import { agentflowHome, toolDirs, findPluginRoot } from '../server/paths.js';
 import { loadConfig } from '../server/config/load.js';
 import { generateAgents } from '../server/agents/generate.js';
 import { ensureBoard } from '../server/board/ensure.js';
 import { openBrowser } from '../server/board/open.js';
 
-const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PLUGIN_ROOT = findPluginRoot(import.meta.url);
 const RANGE = 10;
 const USAGE = `Usage: agentflow <command>
 

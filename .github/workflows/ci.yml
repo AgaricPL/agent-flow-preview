@@ -16,6 +16,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      # The committed bundles must match the sources.
+      - run: npm run build:server
+      - run: git diff --exit-code dist/
+      # npm test includes the smoke tests that start dist/server/main.js and
+      # dist/cli/agentflow.js from a copy of the plugin without node_modules.
       - run: npm test
       - run: npm run check:private
       - run: npm run build:manifests

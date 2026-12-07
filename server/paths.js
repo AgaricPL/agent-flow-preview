@@ -1,6 +1,24 @@
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGE_NAME = 'agent-flow-preview';
+
+// The plugin root is the nearest ancestor of the given module whose package.json
+// names this package. Works for the sources (server/mcp, cli) and for the
+// bundles in dist/server and dist/cli. Falls back to two levels up.
+export function findPluginRoot(moduleUrl) {
+  const start = path.dirname(fileURLToPath(moduleUrl));
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name === PACKAGE_NAME) return dir;
+    } catch { /* keep walking */ }
+    if (path.dirname(dir) === dir) break;
+  }
+  return path.resolve(start, '..', '..');
+}
 
 export function agentflowHome(env = process.env) {
   return env.AGENTFLOW_HOME || path.join(os.homedir(), '.agentflow');

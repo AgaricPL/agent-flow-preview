@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { agentflowHome, toolDirs, projectSlug } from '../../server/paths.js';
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { agentflowHome, toolDirs, projectSlug, findPluginRoot } from '../../server/paths.js';
 
 test('CLAUDE_CONFIG_DIR wins over home', () => {
   assert.equal(toolDirs({ CLAUDE_CONFIG_DIR: '/x/c' })['claude-code'], '/x/c');
@@ -32,4 +34,15 @@ test('POSIX slug uses basename and sanitizes', () => {
 });
 test('relative POSIX paths are resolved', () => {
   assert.equal(projectSlug('some/dir'), projectSlug(path.resolve('some/dir')));
+});
+
+test('findPluginRoot walks up to the directory holding the plugin package.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'afp-root-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'agent-flow-preview' }));
+  fs.mkdirSync(path.join(root, 'dist', 'server'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'cli'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'dist', 'package.json'), JSON.stringify({ name: 'other' }));
+  const real = fs.realpathSync(root);
+  assert.equal(fs.realpathSync(findPluginRoot(pathToFileURL(path.join(root, 'dist', 'server', 'main.js')).href)), real);
+  assert.equal(fs.realpathSync(findPluginRoot(pathToFileURL(path.join(root, 'cli', 'agentflow.js')).href)), real);
 });

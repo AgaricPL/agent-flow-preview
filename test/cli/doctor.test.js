@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { doctor, main } from '../../cli/agentflow.js';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -52,4 +53,20 @@ test('main with unknown command prints usage and returns 1', async () => {
   const code = await main(['bogus'], {}, { log: (s) => lines.push(s) });
   assert.equal(code, 1);
   assert.match(lines.join('\n'), /Usage/);
+});
+
+test('bundled CLI runs doctor from a copy without node_modules', () => {
+  const dir = tmp();
+  for (const p of ['dist', 'skills', 'defaults', 'schemas', 'package.json']) {
+    fs.cpSync(path.join(pluginRoot, p), path.join(dir, p), { recursive: true });
+  }
+  const r = spawnSync(process.execPath, [path.join(dir, 'dist', 'cli', 'agentflow.js'), 'doctor'], {
+    cwd: dir,
+    env: { PATH: process.env.PATH ?? '', CLAUDE_CONFIG_DIR: tmp(), AGENTFLOW_HOME: tmp(), AGENTFLOW_NO_OPEN: '1' },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /agentflow home/);
+  assert.match(r.stdout, /config warnings\s+none/);
 });
