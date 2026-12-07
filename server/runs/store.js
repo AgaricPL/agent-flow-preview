@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectSlug } from '../paths.js';
+import { writeFileAtomic } from '../atomic.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -34,9 +35,7 @@ export class RunStore {
   }
 
   #write(file, run) {
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(run, null, 2));
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, JSON.stringify(run, null, 2));
   }
 
   create({ skill, title, tool, projectDir, flowSnapshot }) {

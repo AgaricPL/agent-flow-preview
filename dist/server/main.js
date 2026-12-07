@@ -7250,12 +7250,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv2, list, fs10, exportName) {
+    function addFormats(ajv2, list, fs11, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv2.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv2.addFormat(f, fs10[f]);
+        ajv2.addFormat(f, fs11[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -14144,14 +14144,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs10 = this.flowScalar(this.type);
+              const fs11 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map2.items.push({ start, key: fs10, sep: [] });
+                map2.items.push({ start, key: fs11, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs10);
+                this.stack.push(fs11);
               } else {
-                Object.assign(it, { key: fs10, sep: [] });
+                Object.assign(it, { key: fs11, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -14279,13 +14279,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs10 = this.flowScalar(this.type);
+              const fs11 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs10, sep: [] });
+                fc.items.push({ start: [], key: fs11, sep: [] });
               else if (it.sep)
-                this.stack.push(fs10);
+                this.stack.push(fs11);
               else
-                Object.assign(it, { key: fs10, sep: [] });
+                Object.assign(it, { key: fs11, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -14594,7 +14594,7 @@ var require_dist2 = __commonJS({
 });
 
 // server/mcp/main.js
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path9 from "node:path";
 
 // node_modules/zod/v3/helpers/util.js
@@ -21861,9 +21861,9 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
           }`;
     doc.write(`const input = payload.value;`);
     const ids = /* @__PURE__ */ Object.create(null);
-    let counter = 0;
+    let counter2 = 0;
     for (const key of normalized.allKeys) {
-      ids[key] = `key_${counter++}`;
+      ids[key] = `key_${counter2++}`;
     }
     doc.write(memo2 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
     for (const key of normalized.allKeys) {
@@ -43997,7 +43997,7 @@ var StdioServerTransport = class {
 };
 
 // server/mcp/tools.js
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import path8 from "node:path";
 
 // server/paths.js
@@ -44430,8 +44430,35 @@ function nextStage(flow, state, report) {
 }
 
 // server/runs/store.js
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import path4 from "node:path";
+
+// server/atomic.js
+import fs4 from "node:fs";
+var RETRY = /* @__PURE__ */ new Set(["EPERM", "EACCES", "EBUSY"]);
+var sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+var counter = 0;
+function writeFileAtomic(file2, text, { rename = fs4.renameSync, sleep = sleepSync, attempts = 10, backoffMs = 20 } = {}) {
+  const tmp = `${file2}.${process.pid}.${++counter}.tmp`;
+  fs4.writeFileSync(tmp, text);
+  for (let i = 1; ; i++) {
+    try {
+      rename(tmp, file2);
+      return;
+    } catch (e) {
+      if (!RETRY.has(e?.code) || i >= attempts) {
+        try {
+          fs4.unlinkSync(tmp);
+        } catch {
+        }
+        throw e;
+      }
+      sleep(backoffMs);
+    }
+  }
+}
+
+// server/runs/store.js
 var pad = (n) => String(n).padStart(2, "0");
 function stamp2(d) {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
@@ -44457,18 +44484,16 @@ var RunStore = class {
     return path4.join(this.dir, safeSegment(project), `${safeSegment(id)}.json`);
   }
   #write(file2, run) {
-    const tmp = `${file2}.tmp`;
-    fs4.writeFileSync(tmp, JSON.stringify(run, null, 2));
-    fs4.renameSync(tmp, file2);
+    writeFileAtomic(file2, JSON.stringify(run, null, 2));
   }
   create({ skill, title, tool, projectDir, flowSnapshot }) {
     const project = projectSlug(projectDir);
     const t = this.now();
     const base = `${stamp2(t)}-${slugify2(title)}`;
     const dir = path4.join(this.dir, project);
-    fs4.mkdirSync(dir, { recursive: true });
+    fs5.mkdirSync(dir, { recursive: true });
     let id = base;
-    for (let n = 2; fs4.existsSync(path4.join(dir, `${id}.json`)); n++) id = `${base}-${n}`;
+    for (let n = 2; fs5.existsSync(path4.join(dir, `${id}.json`)); n++) id = `${base}-${n}`;
     const iso = t.toISOString();
     const run = {
       id,
@@ -44492,7 +44517,7 @@ var RunStore = class {
   }
   get(project, id) {
     try {
-      return JSON.parse(fs4.readFileSync(this.#file(project, id), "utf8"));
+      return JSON.parse(fs5.readFileSync(this.#file(project, id), "utf8"));
     } catch {
       return null;
     }
@@ -44513,7 +44538,7 @@ var RunStore = class {
     const out = [];
     let projects;
     try {
-      projects = fs4.readdirSync(this.dir, { withFileTypes: true });
+      projects = fs5.readdirSync(this.dir, { withFileTypes: true });
     } catch {
       return out;
     }
@@ -44522,7 +44547,7 @@ var RunStore = class {
       const pdir = path4.join(this.dir, p.name);
       let names;
       try {
-        names = fs4.readdirSync(pdir);
+        names = fs5.readdirSync(pdir);
       } catch {
         continue;
       }
@@ -44534,7 +44559,7 @@ var RunStore = class {
     const rows = [];
     for (const f of this.#files()) {
       try {
-        const r = JSON.parse(fs4.readFileSync(f, "utf8"));
+        const r = JSON.parse(fs5.readFileSync(f, "utf8"));
         rows.push({
           id: r.id,
           project: r.project,
@@ -44558,13 +44583,13 @@ var RunStore = class {
     for (const f of this.#files()) {
       let ts;
       try {
-        ts = Date.parse(JSON.parse(fs4.readFileSync(f, "utf8")).updatedAt);
+        ts = Date.parse(JSON.parse(fs5.readFileSync(f, "utf8")).updatedAt);
       } catch {
       }
       try {
-        if (Number.isNaN(ts) || ts === void 0) ts = fs4.statSync(f).mtimeMs;
+        if (Number.isNaN(ts) || ts === void 0) ts = fs5.statSync(f).mtimeMs;
         if (ts < cutoff) {
-          fs4.unlinkSync(f);
+          fs5.unlinkSync(f);
           count++;
         }
       } catch {
@@ -44626,7 +44651,7 @@ function redact(text) {
 }
 
 // server/agents/generate.js
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import path5 from "node:path";
 var MARKER = "<!-- generated by agentflow \u2014 do not edit; change ~/.agentflow/settings.yaml -->";
 var TIERS = ["high", "mid", "low"];
@@ -44647,11 +44672,6 @@ function render(tier, model, effort) {
   return fm.join("\n") + "\n";
 }
 var isOurs = (text) => text.split(/\r?\n/).includes(MARKER);
-function writeAtomic(file2, text) {
-  const tmp = `${file2}.tmp`;
-  fs5.writeFileSync(tmp, text);
-  fs5.renameSync(tmp, file2);
-}
 function generateAgents({ tool, agentsDir, models }) {
   if (tool !== "claude-code") {
     return { written: [], unchanged: [], skipped: [{ file: null, reason: "unsupported tool" }], firstTime: false };
@@ -44659,7 +44679,7 @@ function generateAgents({ tool, agentsDir, models }) {
   const written = [], unchanged = [], skipped = [], removed = [];
   let existing = [];
   try {
-    existing = fs5.readdirSync(agentsDir).filter((n) => /^agentflow-.*\.md$/.test(n));
+    existing = fs6.readdirSync(agentsDir).filter((n) => /^agentflow-.*\.md$/.test(n));
   } catch {
   }
   const firstTime = existing.length === 0;
@@ -44667,14 +44687,14 @@ function generateAgents({ tool, agentsDir, models }) {
     const file2 = path5.join(agentsDir, `agentflow-${tier}.md`);
     const model = models[tier];
     const present = existing.includes(`agentflow-${tier}.md`);
-    const current = present ? fs5.readFileSync(file2, "utf8") : null;
+    const current = present ? fs6.readFileSync(file2, "utf8") : null;
     if (present && !isOurs(current)) {
       if (model !== "inherit") skipped.push({ file: file2, reason: "user file" });
       continue;
     }
     if (model === "inherit") {
       if (present) {
-        fs5.rmSync(file2);
+        fs6.rmSync(file2);
         removed.push(file2);
       }
       continue;
@@ -44684,8 +44704,8 @@ function generateAgents({ tool, agentsDir, models }) {
       unchanged.push(file2);
       continue;
     }
-    fs5.mkdirSync(agentsDir, { recursive: true });
-    writeAtomic(file2, text);
+    fs6.mkdirSync(agentsDir, { recursive: true });
+    writeFileAtomic(file2, text);
     written.push(file2);
   }
   return { written, unchanged, skipped, removed, firstTime };
@@ -44693,12 +44713,12 @@ function generateAgents({ tool, agentsDir, models }) {
 
 // server/board/ensure.js
 import http2 from "node:http";
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import path7 from "node:path";
 
 // server/board/http.js
 import http from "node:http";
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import path6 from "node:path";
 var MIME = {
   ".html": "text/html; charset=utf-8",
@@ -44724,7 +44744,7 @@ function scan(dir) {
   const out = /* @__PURE__ */ new Map();
   let projects = [];
   try {
-    projects = fs6.readdirSync(dir, { withFileTypes: true });
+    projects = fs7.readdirSync(dir, { withFileTypes: true });
   } catch {
     return out;
   }
@@ -44732,14 +44752,14 @@ function scan(dir) {
     if (!p.isDirectory()) continue;
     let files = [];
     try {
-      files = fs6.readdirSync(path6.join(dir, p.name), { withFileTypes: true });
+      files = fs7.readdirSync(path6.join(dir, p.name), { withFileTypes: true });
     } catch {
       continue;
     }
     for (const f of files) {
       if (!f.isFile() || !f.name.endsWith(".json")) continue;
       try {
-        out.set(`${p.name}/${f.name}`, fs6.statSync(path6.join(dir, p.name, f.name)).mtimeMs);
+        out.set(`${p.name}/${f.name}`, fs7.statSync(path6.join(dir, p.name, f.name)).mtimeMs);
       } catch {
       }
     }
@@ -44747,7 +44767,7 @@ function scan(dir) {
   return out;
 }
 async function startBoardServer({ port, runsDir, webDir, version: version3, pingMs = 15e3, pollMs = 1e3, debounceMs = 100 }) {
-  fs6.mkdirSync(runsDir, { recursive: true });
+  fs7.mkdirSync(runsDir, { recursive: true });
   const store = new RunStore(runsDir);
   const clients = /* @__PURE__ */ new Set();
   const timers = /* @__PURE__ */ new Set();
@@ -44777,7 +44797,7 @@ data: ${JSON.stringify({ project, id })}
     pending.set(key, t);
   };
   function serveStatic(req, res, pathname) {
-    if (!fs6.existsSync(path6.join(webDir, "index.html"))) {
+    if (!fs7.existsSync(path6.join(webDir, "index.html"))) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       return res.end(HINT);
     }
@@ -44793,13 +44813,13 @@ data: ${JSON.stringify({ project, id })}
     let st = null;
     if (inside) {
       try {
-        st = fs6.statSync(file2);
+        st = fs7.statSync(file2);
       } catch {
         st = null;
       }
     }
     if (!inside || !st || !st.isFile()) file2 = path6.join(root, "index.html");
-    fs6.readFile(file2, (err, buf) => {
+    fs7.readFile(file2, (err, buf) => {
       if (err) {
         res.writeHead(404);
         return res.end();
@@ -44874,7 +44894,7 @@ data: ${JSON.stringify({ project, id })}
   }, pollMs);
   poll.unref?.();
   try {
-    watcher = fs6.watch(runsDir, { recursive: true }, (_ev, name) => {
+    watcher = fs7.watch(runsDir, { recursive: true }, (_ev, name) => {
       if (name) notify(String(name));
     });
     watcher.on("error", () => {
@@ -44970,11 +44990,8 @@ function probe(port, timeoutMs = 800) {
 }
 function writeServerJson(home2, data) {
   try {
-    fs7.mkdirSync(home2, { recursive: true });
-    const file2 = path7.join(home2, "server.json");
-    const tmp = `${file2}.${process.pid}.tmp`;
-    fs7.writeFileSync(tmp, JSON.stringify(data));
-    fs7.renameSync(tmp, file2);
+    fs8.mkdirSync(home2, { recursive: true });
+    writeFileAtomic(path7.join(home2, "server.json"), JSON.stringify(data));
   } catch {
   }
 }
@@ -45095,7 +45112,7 @@ function parseRunId(runId) {
 }
 function readVersion(pluginRoot2) {
   try {
-    return JSON.parse(fs8.readFileSync(path8.join(pluginRoot2, "package.json"), "utf8")).version ?? "0.0.0";
+    return JSON.parse(fs9.readFileSync(path8.join(pluginRoot2, "package.json"), "utf8")).version ?? "0.0.0";
   } catch {
     return "0.0.0";
   }
@@ -45220,7 +45237,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
   }
   const flow_start = async (input2) => {
     const { skill, title, project_dir: projectDir, tool, task } = input2;
-    if (!fs8.existsSync(path8.join(pluginRoot2, "skills", skill, "flow.yaml"))) {
+    if (!fs9.existsSync(path8.join(pluginRoot2, "skills", skill, "flow.yaml"))) {
       throw new ToolError("unknown_skill", `unknown skill: ${skill}`);
     }
     let cfg;
@@ -45408,9 +45425,9 @@ var pluginRoot = findPluginRoot(import.meta.url);
 var home = agentflowHome(process.env);
 function log(kind, err) {
   try {
-    fs9.mkdirSync(home, { recursive: true });
+    fs10.mkdirSync(home, { recursive: true });
     const text = err?.stack ?? String(err);
-    fs9.appendFileSync(path9.join(home, "server.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${kind}: ${text}
+    fs10.appendFileSync(path9.join(home, "server.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${kind}: ${text}
 `);
   } catch {
   }
@@ -45419,7 +45436,7 @@ process.on("uncaughtException", (e) => log("uncaughtException", e));
 process.on("unhandledRejection", (e) => log("unhandledRejection", e));
 var version2 = "0.0.0";
 try {
-  version2 = JSON.parse(fs9.readFileSync(path9.join(pluginRoot, "package.json"), "utf8")).version;
+  version2 = JSON.parse(fs10.readFileSync(path9.join(pluginRoot, "package.json"), "utf8")).version;
 } catch {
 }
 var tools = createTools({ pluginRoot, env: process.env });

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startBoardServer } from './http.js';
 import { openBrowser } from './open.js';
+import { writeFileAtomic } from '../atomic.js';
 
 // Resolves { kind: 'agentflow', clients } | { kind: 'refused' } | { kind: 'other' }
 function probe(port, timeoutMs = 800) {
@@ -30,10 +31,7 @@ function probe(port, timeoutMs = 800) {
 function writeServerJson(home, data) {
   try {
     fs.mkdirSync(home, { recursive: true });
-    const file = path.join(home, 'server.json');
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data));
-    fs.renameSync(tmp, file);
+    writeFileAtomic(path.join(home, 'server.json'), JSON.stringify(data));
   } catch { /* best effort */ }
 }
 
