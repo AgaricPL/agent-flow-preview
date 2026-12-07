@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +91,7 @@ test('non claude-code tool skips agents with warning and runs subagent stages in
 
 test('full loop with one failure escalates and records timings', async () => {
   const { tools, tmpProj, runFile, tick } = setup();
+  await tools.flow_start({ title: 'Warm', project_dir: tmpProj }); // first run generates agent files
   const s = await tools.flow_start({ title: 'Loop', project_dir: tmpProj });
   const id = s.run_id;
   tick(10);
@@ -183,6 +184,68 @@ test('deviation is recorded but accepted', async () => {
   const run = runFile(id);
   assert.equal(run.deviations.length, 1);
   assert.equal(run.deviations[0].reported, 'impl');
+});
+
+test('deviation closes the active stage and gives the reported stage real timing', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Dev2', project_dir: tmpProj });
+  tick(10);
+  await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  tick(100);
+  let run = runFile(id);
+  assert.deepEqual(run.steps.map((x) => [x.id, x.status]), [['gather', 'skipped'], ['impl', 'done'], ['verify', 'running']]);
+  assert.equal(run.steps.filter((x) => x.status === 'running').length, 1);
+  assert.ok(run.steps[0].segments.every((x) => x.endedAt));
+  assert.equal(run.steps[1].durationSeconds, 10);
+  assert.deepEqual(run.steps[1].segments.map((x) => [x.kind, x.startedAt, x.endedAt]), [['agent', '2026-12-07T10:00:00.000Z', '2026-12-07T10:00:10.000Z']]);
+  const st = await tools.flow_status({ run_id: id });
+  assert.equal(st.steps[0].totals.total, 0);
+  assert.equal(st.steps[1].totals.agent, 10);
+  // re-reporting an already finished step: the running verify is closed, not leaked
+  await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  run = runFile(id);
+  assert.equal(run.steps.filter((x) => x.status === 'running').length, 1);
+  assert.equal(run.steps[2].status, 'skipped');
+  assert.equal(run.steps[3].id, 'impl');
+  assert.equal(run.steps[3].durationSeconds, 100);
+});
+
+test('first-generation run does not name subagents the session has not loaded', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const s = await tools.flow_start({ title: 'Fresh', project_dir: tmpProj });
+  assert.equal(s.agents_reload_needed, true);
+  const r = await tools.flow_step({ run_id: s.run_id, step: 'gather', status: 'done' });
+  assert.equal(r.directive.step, 'plan');
+  assert.equal(r.directive.subagent, null);
+  assert.equal(runFile(s.run_id).steps[1].modelConfigured, 'session');
+});
+
+test('tier whose file is user-owned is not routed to a subagent', async () => {
+  const { tools, tmpProj, env, runFile } = setup();
+  await tools.flow_start({ title: 'Warm', project_dir: tmpProj });
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'agents', 'agentflow-high.md'), 'my own agent\n');
+  const s = await tools.flow_start({ title: 'User file', project_dir: tmpProj });
+  assert.equal(s.agents_reload_needed, false);
+  let r = await tools.flow_step({ run_id: s.run_id, step: 'gather', status: 'done' });
+  assert.equal(r.directive.step, 'plan');
+  assert.equal(r.directive.subagent, null);
+  assert.equal(runFile(s.run_id).steps[1].modelConfigured, 'session');
+  await tools.flow_step({ run_id: s.run_id, step: 'plan', status: 'done' });
+  r = await tools.flow_step({ run_id: s.run_id, step: 'impl', status: 'done' });
+  assert.equal(r.directive.step, 'verify');
+  assert.equal(r.directive.subagent, 'agentflow-low');
+  assert.equal(runFile(s.run_id).steps[3].modelConfigured, 'haiku');
+});
+
+test('flow_start prunes runs older than retention_days', async () => {
+  const { tools, tmpProj, env } = setup();
+  const dir = join(env.AGENTFLOW_HOME, 'runs', 'old-proj-00000000');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'old.json'), JSON.stringify({ id: 'old', updatedAt: '2026-09-01T00:00:00.000Z' }));
+  writeFileSync(join(dir, 'recent.json'), JSON.stringify({ id: 'recent', updatedAt: '2026-11-01T00:00:00.000Z' }));
+  const r = await tools.flow_start({ title: 'Prune', project_dir: tmpProj });
+  assert.equal(r.ok, true);
+  assert.deepEqual(readdirSync(dir), ['recent.json']);
 });
 
 test('unknown run_id returns error object', async () => {

@@ -77,18 +77,20 @@ function readVersion(pluginRoot) {
   try { return JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8')).version ?? '0.0.0'; } catch { return '0.0.0'; }
 }
 
-function modelFor(models, tier) {
-  if (!TIERS.includes(tier)) return 'session';
-  const m = models?.[tier];
+// A tier is routed to its model/subagent only when the session has that
+// subagent file loaded (run.agentsLoaded[tier]); otherwise it runs in the session.
+function configuredModel(run, tier) {
+  if (!TIERS.includes(tier) || run.tool !== 'claude-code' || !run.agentsLoaded?.[tier]) return 'session';
+  const m = run.models?.[tier];
   return m && m !== 'inherit' ? m : 'session';
 }
 
-// A subagent file exists only when the tier maps to a real model (claude-code).
 function adjustDirective(d, run) {
   if (d.kind !== 'stage') return d;
-  const configured = run.tool === 'claude-code' ? modelFor(run.models, d.tier) : 'session';
-  return configured === 'session' && d.subagent ? { ...d, subagent: null } : d;
+  return configuredModel(run, d.tier) === 'session' && d.subagent ? { ...d, subagent: null } : d;
 }
+
+const emptyLists = () => ({ segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [] });
 
 function openStepEntry(run, d, at) {
   const entry = {
@@ -97,10 +99,10 @@ function openStepEntry(run, d, at) {
     status: 'running',
     tier: d.tier,
     subagent: d.subagent,
-    modelConfigured: run.tool === 'claude-code' ? modelFor(run.models, d.tier) : 'session',
+    modelConfigured: configuredModel(run, d.tier),
     attempt: d.attempt,
     startedAt: at,
-    segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
+    ...emptyLists(),
   };
   startSegment(entry, 'agent', undefined, at);
   run.steps.push(entry);
@@ -117,6 +119,40 @@ function findEntry(run, step) {
 
 function activeEntry(run) {
   return run.currentStep ? findEntry(run, run.currentStep) : null;
+}
+
+// The agent reported a stage other than the running one. Close the running
+// stage as skipped and move its open agent time to the reported stage, so
+// exactly one stage is running and no time is counted twice.
+function deviationEntry(run, step, at) {
+  const s = run.flowSnapshot?.steps?.[step];
+  const entry = {
+    id: step, title: s?.title ?? step, status: 'running', tier: s?.tier ?? 'inherit', subagent: null,
+    modelConfigured: 'session', attempt: Math.max(1, run.engine?.attempts?.[step] ?? 0), startedAt: at,
+    ...emptyLists(),
+  };
+  const active = activeEntry(run);
+  if (active) {
+    const open = active.segments.find((x) => !x.endedAt);
+    if (open?.kind === 'agent') {
+      active.segments.splice(active.segments.indexOf(open), 1);
+      entry.segments.push({ kind: 'agent', startedAt: open.startedAt });
+    } else {
+      endOpenSegment(active, at);
+      entry.segments.push({ kind: 'agent', startedAt: at });
+    }
+    entry.startedAt = active.startedAt;
+    active.status = 'skipped';
+    active.endedAt = at;
+    active.durationSeconds = stepTotals(active).total;
+  } else {
+    const prev = [...run.steps].reverse().find((x) => x.endedAt);
+    const from = prev?.endedAt ?? at;
+    entry.startedAt = from;
+    entry.segments.push({ kind: 'agent', startedAt: from });
+  }
+  run.steps.push(entry);
+  return entry;
 }
 
 function wrap(name, fn) {
@@ -182,13 +218,27 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     }
     const warnings = [...cfg.warnings];
 
+    try {
+      store.prune(Number(cfg.settings?.options?.retention_days) || 60, now().getTime());
+    } catch (e) {
+      warnings.push({ message: `old runs not pruned: ${e?.message ?? e}` });
+    }
+
     let reload = false;
+    const agentsLoaded = { high: false, mid: false, low: false };
     if (tool === 'claude-code') {
       try {
         const gen = deps.generateAgents ?? realGenerateAgents;
         const res = gen({ tool, agentsDir: path.join(toolDirs(env)['claude-code'], 'agents'), models: cfg.models });
         reload = Boolean(res.firstTime || res.written.length > 0);
-        for (const s of res.skipped ?? []) warnings.push({ message: `subagent file not overwritten (${s.reason})`, path: s.file });
+        const skippedTiers = new Set();
+        for (const s of res.skipped ?? []) {
+          warnings.push({ message: `subagent file not overwritten (${s.reason})`, path: s.file });
+          const m = /agentflow-(high|mid|low)\.md$/.exec(s.file ?? '');
+          if (m) skippedTiers.add(m[1]);
+        }
+        // New or changed files load only in the next session.
+        if (!reload) for (const t of TIERS) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== 'inherit';
       } catch (e) {
         warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
       }
@@ -203,6 +253,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     let directive;
     store.update(created.project, created.id, (run) => {
       run.models = { high: cfg.models.high, mid: cfg.models.mid, low: cfg.models.low };
+      run.agentsLoaded = agentsLoaded;
       if (task !== undefined) run.task = redact(task);
       run.engine = initialState(cfg.flow);
       directive = adjustDirective(firstStage(cfg.flow), run);
@@ -227,16 +278,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const at = iso();
     return mutate(input.run_id, (run) => {
       let entry = findEntry(run, input.step);
-      if (!entry) {
-        // Reported a stage the server did not start: record it anyway.
-        const s = run.flowSnapshot?.steps?.[input.step];
-        entry = {
-          id: input.step, title: s?.title ?? input.step, status: 'running', tier: s?.tier ?? 'inherit', subagent: null,
-          modelConfigured: 'session', attempt: (run.engine?.attempts?.[input.step] ?? 0) || 1, startedAt: at,
-          segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
-        };
-        run.steps.push(entry);
-      }
+      if (!entry) entry = deviationEntry(run, input.step, at);
       endOpenSegment(entry, at);
       entry.status = input.status;
       entry.endedAt = at;
@@ -264,7 +306,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         run.steps.push({
           id: directive.step, title: directive.title, status: directive.notify ? 'stopped' : 'done',
           startedAt: at, endedAt: at, durationSeconds: 0,
-          segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [],
+          ...emptyLists(),
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
       }
