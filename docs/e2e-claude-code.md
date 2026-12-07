@@ -13,13 +13,13 @@ Windows, PowerShell, Node.js 20+, Claude Code installed and signed in.
    `%USERPROFILE%\.agentflow\` if it exists, and delete
    `%USERPROFILE%\.claude\agents\agentflow-*.md` if they exist. (If you use
    `CLAUDE_CONFIG_DIR`, use that folder instead of `%USERPROFILE%\.claude`.)
-2. Get the plugin and its dependencies:
+2. Get the plugin (the server and CLI are bundled, so no `npm ci` is needed
+   to run them):
 
    ```powershell
    git clone https://github.com/<owner>/agent-flow-preview
    cd agent-flow-preview
-   npm ci
-   node cli/agentflow.js doctor
+   node dist/cli/agentflow.js doctor
    ```
 
 3. Create a small sample project with one test that fails on purpose, for
