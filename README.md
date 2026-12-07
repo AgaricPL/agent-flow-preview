@@ -1,14 +1,201 @@
 # agent-flow-preview
 
-A plugin for Claude Code and Cursor that provides an MCP server and a live
-browser board showing the stages of an AI agent's flow.
+A Claude Code plugin that guides an AI coding agent through a staged flow —
+Context, Plan, Implementation, Tests, Fix, Review, Summary — and shows the run
+live in your browser. An MCP server (`agentflow`) decides which stage comes
+next, routes each stage to a model tier (for example tests on a cheap model,
+planning on a strong one), escalates after failures, and records every run as
+a JSON file on your machine. The board shows where the agent is, how long each
+stage took, and how much of that was waiting for you.
 
-**Status: alpha.** Interfaces and file formats may change.
+![The board in light theme](docs/images/board-light.png)
 
-## Install
+<details>
+<summary>Dark theme</summary>
 
-Installation instructions will be added once the first release is ready.
+![The board in dark theme](docs/images/board-dark.png)
+
+</details>
+
+**Status: alpha (Phase 1).** Claude Code only. Interfaces and file formats may
+change.
+
+## Requirements
+
+- Node.js 20 or newer
+- Claude Code
+
+## Install in Claude Code
+
+### From GitHub (marketplace)
+
+The repository is its own plugin marketplace. In a Claude Code session:
+
+```text
+/plugin install agent-flow-preview --marketplace <owner>/agent-flow-preview
+```
+
+Or in two steps (works on older Claude Code versions):
+
+```text
+/plugin marketplace add https://github.com/<owner>/agent-flow-preview
+/plugin install agent-flow-preview@agent-flow-preview
+```
+
+Choose a scope when asked, then run `/reload-plugins` if Claude Code tells you
+to. See the Claude Code docs on installing plugins and adding marketplaces for
+details.
+
+### Local development
+
+```sh
+git clone https://github.com/<owner>/agent-flow-preview
+cd agent-flow-preview
+npm ci
+```
+
+Then start Claude Code in any project with the plugin loaded for that session:
+
+```sh
+claude --plugin-dir /path/to/agent-flow-preview
+```
+
+Check the setup with the CLI (from the plugin folder):
+
+```sh
+node cli/agentflow.js doctor        # paths, settings, subagent files, board
+node cli/agentflow.js doctor --fix  # regenerate the Claude Code subagent files
+node cli/agentflow.js open          # start or reuse the board and open it
+```
+
+If you install the package globally (`npm install -g .`), the same commands are
+available as `agentflow doctor` and `agentflow open`.
+
+## Usage
+
+In Claude Code, run the skill and describe the task:
+
+```text
+/agent-flow-preview:dev-loop Fix the pagination on the orders list
+```
+
+Claude may also pick the skill on its own when you ask it to implement a
+change or fix a bug. The agent:
+
+1. calls `flow_start`, prints the board URL and opens the board once
+   (a second session reuses the same board; it does not open another tab);
+2. works stage by stage, asking `flow_step` for the next one;
+3. runs Plan, Tests, Fix and Review in subagents with the configured model;
+4. asks open questions in one batch during Plan;
+5. finishes with `flow_finish` and a short summary in the chat.
+
+On the first run the plugin writes the subagent files
+`~/.claude/agents/agentflow-{high,mid,low}.md`. Claude Code loads subagents at
+session start, so per-stage model routing begins with your next session; until
+then all stages run on the current model.
+
+If the board or the MCP server fails, the agent keeps working in the same
+stage order without the board. The board never blocks the work.
+
+### The default flow
+
+Context → Plan (high) → Implementation (your session) → Tests (low) →
+Tests passed? → Fix (mid, then high; at most 2 attempts) → Review (mid) →
+Summary. Git preparation, Commit and Pull request stages exist but are off by
+default. The flow is defined in `skills/dev-loop/flow.yaml`.
+
+## Where files live
+
+`~` is your home folder (`%USERPROFILE%` on Windows), so `~/.agentflow/` is
+`%USERPROFILE%\.agentflow\` on Windows.
+
+| What | Where | Written by | On plugin update |
+|---|---|---|---|
+| Plugin code | `~/.claude/plugins/…/agent-flow-preview/` | Claude Code | replaced |
+| Global settings | `~/.agentflow/settings.yaml` | you | not touched |
+| Runs | `~/.agentflow/runs/<project>/<run-id>.json` | server | not touched |
+| Board server state | `~/.agentflow/server.json` | server | not touched |
+| Server log | `~/.agentflow/server.log` | server | not touched |
+| Project overrides | `<project>/.agentflow/dev-loop.yaml`, `<project>/.agentflow/settings.yaml` | you | not touched |
+| Generated subagents | `~/.claude/agents/agentflow-*.md` | server (generator) | regenerated from settings |
+
+- Set `AGENTFLOW_HOME` to move `~/.agentflow/` elsewhere. The Claude Code
+  folder is `CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude`. Paths are never
+  hard-coded; `agentflow doctor` shows the detected ones.
+- From the Claude Code folder the plugin only writes
+  `agents/agentflow-*.md`. These files start with the line
+  `<!-- generated by agentflow — do not edit; change ~/.agentflow/settings.yaml -->`;
+  a file with the same name but without that line is never overwritten. The
+  plugin never reads `.credentials.json`, `history.jsonl`, `sessions/` or
+  `projects/`.
+- Runs are kept outside your project repositories, so they never end up in
+  git. They are deleted after 60 days (`options.retention_days`).
+
+## Settings
+
+Global settings live in `~/.agentflow/settings.yaml`. Everything is optional;
+missing values come from the plugin defaults. Example:
+
+```yaml
+version: 1
+
+tools:
+  claude-code:
+    models: { high: opus, mid: sonnet, low: haiku }
+    effort: { high: high }
+
+flow:                       # merged with the default flow by step id
+  dev-loop:
+    steps:
+      verify: { tier: low }
+      retries_left: { when: { var: attempt, lt: 2 } }
+
+options:
+  split_tasks: false        # split work into smaller batches (planned)
+  notifications: true
+  port: 8787                # tries 8787–8796
+  retention_days: 60
+  stale_after_minutes: 30
+```
+
+Tiers are `high`, `mid`, `low` and `inherit` (the current session model).
+Claude Code defaults: `high: opus` (effort `high`), `mid: sonnet`,
+`low: haiku`.
+
+Layers, from lowest to highest: plugin defaults, `~/.agentflow/settings.yaml`,
+then the project's `<project>/.agentflow/settings.yaml` (options) and
+`<project>/.agentflow/dev-loop.yaml` (flow changes, merged by step id, for
+example `steps: { verify: { tier: mid } }`). If a merged flow is invalid, the
+plugin flow is used and a warning is reported. The tier-to-model mapping
+(`tools.*`) is read only from the global file: a project may change the tier of
+a stage, but never which model a tier uses.
+
+## Privacy and security
+
+- The board server listens on `127.0.0.1` only (default port 8787). In this
+  version the board is read-only; it accepts only `GET` requests.
+- The plugin writes only to `~/.agentflow/`, `<project>/.agentflow/` and
+  `agents/agentflow-*.md` in the Claude Code folder.
+- Nothing is written to your project repository except `.agentflow/`, and only
+  if you create project overrides there. Commit that folder on purpose or add
+  it to `.gitignore`.
+- Commands are stored in short form in run files, and secret-like values
+  (`token=`, `password=`, API keys) are masked.
+- No telemetry and no outbound network connections.
 
 ## License
 
-MIT. See `LICENSE` and `NOTICE`.
+MIT. See [`LICENSE`](LICENSE). Third-party components, including `elkjs`
+(EPL-2.0) used for the board layout, are listed in [`NOTICE`](NOTICE).
+
+## Roadmap
+
+| Phase | Scope |
+|---|---|
+| 1. Core + Claude Code (this release) | MCP server, flow validation, settings layers, runs on disk, run board with detail panel, `dev-loop` skill, per-tier subagents, escalation |
+| 2. Cursor | Cursor manifest and subagent generator, local install guide |
+| 3. Timing and questions | Question batch UI, approval hooks for Claude Code, notifications, "no signal" detection |
+| 4. Settings and statistics | Settings view with layers, run history, stage statistics |
+| 5. Editor | Visual flow editor on the board, saving project overrides |
+| 6. `end` | Improvement proposals based on run data, applied after your approval |
+| 7. Extensions | Splitting work into smaller batches, more tools, npm package, remote access |

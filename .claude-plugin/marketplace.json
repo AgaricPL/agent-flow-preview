@@ -1,0 +1,14 @@
+{
+  "name": "agent-flow-preview",
+  "description": "Marketplace for the agent-flow-preview plugin.",
+  "owner": {
+    "name": "agent-flow-preview maintainers"
+  },
+  "plugins": [
+    {
+      "name": "agent-flow-preview",
+      "source": "./",
+      "description": "MCP server and live browser board showing the stages of an AI agent's flow."
+    }
+  ]
+}
