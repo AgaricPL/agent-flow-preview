@@ -6,8 +6,8 @@ const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 
 export async function buildManifests(repoRoot) {
   const source = JSON.parse(await readFile(path.join(repoRoot, 'scripts/mcp-source.json'), 'utf8'));
-  const withSchema = { $schema: MCP_SCHEMA, mcpServers: source };
-  const withoutSchema = { mcpServers: source };
+  const withSchema = { $schema: MCP_SCHEMA, mcpServers: { agentflow: source.cursor } };
+  const withoutSchema = { mcpServers: { agentflow: source.claude } };
   await writeFile(path.join(repoRoot, 'mcp.json'), JSON.stringify(withSchema, null, 2) + '\n');
   await writeFile(path.join(repoRoot, '.mcp.json'), JSON.stringify(withoutSchema, null, 2) + '\n');
 }

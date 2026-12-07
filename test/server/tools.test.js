@@ -14,6 +14,7 @@ function setup({ ensureBoard } = {}) {
   const env = {
     AGENTFLOW_HOME: join(tmp, 'home'),
     CLAUDE_CONFIG_DIR: join(tmp, 'claude'),
+    CURSOR_CONFIG_DIR: join(tmp, 'cursor'),
     AGENTFLOW_NO_OPEN: '1',
   };
   const tmpProj = join(tmp, 'proj');
@@ -79,16 +80,56 @@ test('second flow_start reports no reload when agents unchanged', async () => {
   assert.equal(r.agents_reload_needed, false);
 });
 
-test('non claude-code tool skips agents with warning and runs subagent stages in session', async () => {
+test('cursor with inherit models stays on the session and warns', async () => {
   const { tools, tmpProj, env } = setup();
   const r = await tools.flow_start({ title: 'X', project_dir: tmpProj, tool: 'cursor' });
   assert.equal(r.ok, true);
   assert.equal(r.agents_reload_needed, false);
-  assert.ok(r.warnings.some((w) => /cursor/.test(w.message)));
+  assert.ok(r.warnings.some((w) => w.message === 'cursor model tiers are inherit; stages run in the main session until tools.cursor.models is set in ~/.agentflow/settings.yaml'));
   assert.equal(existsSync(join(env.CLAUDE_CONFIG_DIR, 'agents')), false);
+  assert.equal(existsSync(join(env.CURSOR_CONFIG_DIR, 'agents')), false);
   const p = await tools.flow_step({ run_id: r.run_id, step: 'gather', status: 'done' });
   assert.equal(p.directive.step, 'plan');
   assert.equal(p.directive.subagent, null);
+});
+
+test('cursor flow_start writes only cursor agents and routes after a new process', async () => {
+  const { env, tmpProj, restart } = setup();
+  mkdirSync(env.AGENTFLOW_HOME, { recursive: true });
+  writeFileSync(join(env.AGENTFLOW_HOME, 'settings.yaml'), [
+    'version: 1',
+    'tools:',
+    '  cursor:',
+    '    models: { high: composer-high, mid: composer-mid, low: composer-low }',
+    '',
+  ].join('\n'));
+  const first = restart();
+  const r = await first.flow_start({ title: 'Cursor', project_dir: tmpProj, tool: 'cursor' });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.agents_reload_needed, true);
+  assert.deepEqual(readdirSync(join(env.CURSOR_CONFIG_DIR, 'agents')).sort(), ['agentflow-high.md', 'agentflow-low.md', 'agentflow-mid.md']);
+  assert.equal(existsSync(join(env.CLAUDE_CONFIG_DIR, 'agents')), false);
+  assert.match(readFileSync(join(env.CURSOR_CONFIG_DIR, 'agents', 'agentflow-low.md'), 'utf8'), /^model: composer-low$/m);
+  const next = restart();
+  const started = await next.flow_start({ title: 'Cursor 2', project_dir: tmpProj, tool: 'cursor' });
+  const step = await next.flow_step({ run_id: started.run_id, step: 'gather', status: 'done' });
+  assert.equal(step.directive.step, 'plan');
+  assert.equal(step.directive.subagent, 'agentflow-high');
+  const [project, id] = started.run_id.split('/');
+  const run = JSON.parse(readFileSync(join(env.AGENTFLOW_HOME, 'runs', project, `${id}.json`), 'utf8'));
+  assert.equal(run.steps.at(-1).modelConfigured, 'composer-high');
+});
+
+test('claude flow_start does not write cursor agents', async () => {
+  const { tools, tmpProj, env } = setup();
+  await tools.flow_start({ title: 'Claude', project_dir: tmpProj, tool: 'claude-code' });
+  assert.equal(existsSync(join(env.CURSOR_CONFIG_DIR, 'agents')), false);
+});
+
+test('antigravity still skips generation', async () => {
+  const { tools, tmpProj } = setup();
+  const r = await tools.flow_start({ title: 'A', project_dir: tmpProj, tool: 'antigravity' });
+  assert.ok(r.warnings.some((w) => /antigravity/.test(w.message) && /not generated/.test(w.message)));
 });
 
 test('full loop with one failure escalates and records timings', async () => {

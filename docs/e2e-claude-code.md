@@ -17,7 +17,7 @@ Windows, PowerShell, Node.js 20+, Claude Code installed and signed in.
    to run them):
 
    ```powershell
-   git clone https://github.com/<owner>/agent-flow-preview
+   git clone https://github.com/AgaricPL/agent-flow-preview
    cd agent-flow-preview
    node dist/cli/agentflow.js doctor
    ```

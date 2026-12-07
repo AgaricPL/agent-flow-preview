@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { doctor, main, basePortOf } from '../../cli/agentflow.js';
+import { doctor, main, basePortOf, formatDoctor } from '../../cli/agentflow.js';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -43,9 +43,25 @@ test('doctor never reads inside the tool dir except agents/ existence', async ()
 
 test('doctor --fix generates claude-code agents', async () => {
   const claude = tmp();
-  const r = await doctor({ env: { CLAUDE_CONFIG_DIR: claude, AGENTFLOW_HOME: tmp() }, pluginRoot, fix: true, basePort: 18787 });
-  assert.ok(r.agents.written.length > 0);
+  const r = await doctor({ env: { CLAUDE_CONFIG_DIR: claude, CURSOR_CONFIG_DIR: tmp(), AGENTFLOW_HOME: tmp() }, pluginRoot, fix: true, basePort: 18787 });
+  assert.ok(r.agents['claude-code'].written.length > 0);
   assert.ok(fs.existsSync(path.join(claude, 'agents', 'agentflow-high.md')));
+});
+
+test('doctor --fix writes cursor models only into the cursor agents dir', async () => {
+  const claude = tmp();
+  const cursor = tmp();
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'settings.yaml'), 'version: 1\ntools:\n  cursor:\n    models: { high: composer-high, mid: composer-mid, low: composer-low }\n    effort: { high: high }\n');
+  const r = await doctor({
+    env: { CLAUDE_CONFIG_DIR: claude, CURSOR_CONFIG_DIR: cursor, AGENTFLOW_HOME: home },
+    pluginRoot, fix: true, basePort: 18787,
+  });
+  assert.match(fs.readFileSync(path.join(claude, 'agents', 'agentflow-high.md'), 'utf8'), /^model: opus$/m);
+  assert.match(fs.readFileSync(path.join(claude, 'agents', 'agentflow-high.md'), 'utf8'), /^effort: high$/m);
+  assert.match(fs.readFileSync(path.join(cursor, 'agents', 'agentflow-high.md'), 'utf8'), /^model: composer-high\[effort=high\]$/m);
+  assert.doesNotMatch(fs.readFileSync(path.join(cursor, 'agents', 'agentflow-high.md'), 'utf8'), /^effort:/m);
+  assert.match(formatDoctor(r), /agents cursor  written 3/);
 });
 
 test('main with unknown command prints usage and returns 1', async () => {

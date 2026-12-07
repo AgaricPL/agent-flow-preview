@@ -9,6 +9,9 @@ import { agentflowHome, toolDirs, projectSlug, findPluginRoot } from '../../serv
 test('CLAUDE_CONFIG_DIR wins over home', () => {
   assert.equal(toolDirs({ CLAUDE_CONFIG_DIR: '/x/c' })['claude-code'], '/x/c');
 });
+test('CURSOR_CONFIG_DIR wins over home', () => {
+  assert.equal(toolDirs({ CURSOR_CONFIG_DIR: '/x/cursor' }).cursor, '/x/cursor');
+});
 test('tool dirs default to os.homedir()', () => {
   const d = toolDirs({});
   assert.equal(d['claude-code'], path.join(os.homedir(), '.claude'));

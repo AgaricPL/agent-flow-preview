@@ -1,0 +1,9 @@
+{
+  "name": "agent-flow-preview",
+  "displayName": "Agent Flow Preview",
+  "description": "MCP server and live browser board showing the stages of an AI agent's flow.",
+  "version": "0.2.0",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "mcp.json"
+}

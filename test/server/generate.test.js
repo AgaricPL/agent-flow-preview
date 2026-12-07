@@ -101,7 +101,34 @@ test('other files in agentsDir are untouched; no tmp left behind', () => {
 
 test('unsupported tool', () => {
   const { agentsDir } = setup();
-  const r = generateAgents({ tool: 'cursor', agentsDir, models: models() });
+  const r = generateAgents({ tool: 'antigravity', agentsDir, models: models() });
   assert.deepEqual(r, { written: [], unchanged: [], skipped: [{ file: null, reason: 'unsupported tool' }], firstTime: false });
   assert.ok(!fs.existsSync(agentsDir));
+});
+
+test('cursor writes model and never an effort line', () => {
+  const { agentsDir, read } = setup();
+  const r = generateAgents({
+    tool: 'cursor',
+    agentsDir,
+    models: { high: 'composer-2.5', mid: 'inherit', low: 'composer-2.5', effort: { high: 'high', low: 'high value' } },
+  });
+  assert.equal(r.written.length, 2);
+  assert.match(read('agentflow-high.md'), /^model: composer-2\.5\[effort=high\]$/m);
+  assert.doesNotMatch(read('agentflow-high.md'), /^effort:/m);
+  assert.match(read('agentflow-low.md'), /^model: composer-2\.5$/m);
+  assert.ok(!fs.existsSync(path.join(agentsDir, 'agentflow-mid.md')));
+});
+
+test('cursor user file without the marker is kept', () => {
+  const { agentsDir, read } = setup();
+  fs.mkdirSync(agentsDir);
+  fs.writeFileSync(path.join(agentsDir, 'agentflow-low.md'), 'mine\n');
+  const r = generateAgents({
+    tool: 'cursor',
+    agentsDir,
+    models: { high: 'inherit', mid: 'inherit', low: 'composer-2.5', effort: {} },
+  });
+  assert.equal(read('agentflow-low.md'), 'mine\n');
+  assert.equal(r.skipped[0].reason, 'user file');
 });

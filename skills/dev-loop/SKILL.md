@@ -19,7 +19,8 @@ see Fallback.
 1. Call `flow_start` with:
    - `title`: a short title of the task (a few words),
    - `project_dir`: the absolute path of the workspace root,
-   - `tool`: `claude-code` in Claude Code, `cursor` in Cursor, otherwise `other`,
+   - `tool`: `claude-code` in Claude Code, `cursor` in Cursor, otherwise `other`.
+     In Cursor, stages stay on the session model until tools.cursor.models in ~/.agentflow/settings.yaml names real model ids; inherit writes no subagent file.
    - `task`: the user's request, verbatim or summarized.
 2. Keep `run_id` for all later calls.
 3. Tell the user the board URL in one line: `Board: <board_url>` (skip this if

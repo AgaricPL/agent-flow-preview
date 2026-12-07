@@ -35,6 +35,13 @@ test('dev-loop SKILL.md has a Fallback section', () => {
   assert.match(body, /^#+\s*Fallback\b/m);
 });
 
+test('dev-loop names both tools and the cursor settings key', () => {
+  const { body } = load();
+  assert.match(body, /claude-code/);
+  assert.match(body, /cursor/);
+  assert.match(body, /tools\.cursor\.models/);
+});
+
 test('dev-loop SKILL.md contains no private data', () => {
   const { body } = load();
   assert.equal(findPrivate(body).length, 0);

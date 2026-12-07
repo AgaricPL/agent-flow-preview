@@ -1,6 +1,6 @@
 {
   "name": "agent-flow-preview",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server and live browser board showing the stages of an AI agent's flow.",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,8 @@
     "build:manifests": "node scripts/build-manifests.js",
     "check:private": "node scripts/check-private.js",
     "build:web": "vite build web --outDir ../dist/web --emptyOutDir",
-    "build:server": "node scripts/build-server.js"
+    "build:server": "node scripts/build-server.js",
+    "sync:cursor": "node scripts/sync-cursor-local.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

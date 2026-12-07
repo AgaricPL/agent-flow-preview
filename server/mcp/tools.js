@@ -10,6 +10,7 @@ import { RunStore } from '../runs/store.js';
 import { startSegment, endOpenSegment, stepTotals } from '../runs/segments.js';
 import { redact } from '../redact.js';
 import { generateAgents as realGenerateAgents } from '../agents/generate.js';
+import { AGENT_TOOLS } from '../hosts.js';
 import { ensureBoard as realEnsureBoard } from '../board/ensure.js';
 
 const STEP_ID = z.string().min(1).max(100);
@@ -82,7 +83,7 @@ function readVersion(pluginRoot) {
 // A tier is routed to its model/subagent only when the session has that
 // subagent file loaded (run.agentsLoaded[tier]); otherwise it runs in the session.
 function configuredModel(run, tier) {
-  if (!TIERS.includes(tier) || run.tool !== 'claude-code' || !run.agentsLoaded?.[tier]) return 'session';
+  if (!TIERS.includes(tier) || !AGENT_TOOLS.includes(run.tool) || !run.agentsLoaded?.[tier]) return 'session';
   const m = run.models?.[tier];
   return m && m !== 'inherit' ? m : 'session';
 }
@@ -232,11 +233,11 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
     let reload = false;
     const agentsLoaded = { high: false, mid: false, low: false };
-    if (tool === 'claude-code') {
+    if (AGENT_TOOLS.includes(tool)) {
       try {
         const gen = deps.generateAgents ?? realGenerateAgents;
-        const res = gen({ tool, agentsDir: path.join(toolDirs(env)['claude-code'], 'agents'), models: cfg.models });
-        reload = Boolean(res.firstTime || res.written.length > 0);
+        const res = gen({ tool, agentsDir: path.join(toolDirs(env)[tool], 'agents'), models: cfg.models });
+        reload = res.written.length > 0;
         if (reload) wroteAgentsThisProcess = true;
         const skippedTiers = new Set();
         for (const s of res.skipped ?? []) {
@@ -244,8 +245,10 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
           const m = /agentflow-(high|mid|low)\.md$/.exec(s.file ?? '');
           if (m) skippedTiers.add(m[1]);
         }
-        // New or changed files load only in the next session.
         if (!wroteAgentsThisProcess) for (const t of TIERS) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== 'inherit';
+        if (tool === 'cursor' && TIERS.every((t) => cfg.models[t] === 'inherit')) {
+          warnings.push({ message: 'cursor model tiers are inherit; stages run in the main session until tools.cursor.models is set in ~/.agentflow/settings.yaml' });
+        }
       } catch (e) {
         warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
       }
