@@ -17,3 +17,14 @@ The prebuilt board in dist/web bundles these open-source packages:
   d3-timer, d3-transition (https://github.com/d3), ISC License.
 - d3-ease (https://github.com/d3/d3-ease), BSD 3-Clause License.
 - elkjs (see above), Eclipse Public License 2.0 (EPL-2.0).
+
+The bundled MCP server (dist/server/main.js) and CLI (dist/cli/agentflow.js)
+include these open-source packages:
+
+- @modelcontextprotocol/sdk (https://github.com/modelcontextprotocol/typescript-sdk), MIT License.
+- zod (https://github.com/colinhacks/zod), MIT License.
+- zod-to-json-schema (https://github.com/StefanTerdell/zod-to-json-schema), ISC License.
+- ajv, ajv-formats (https://github.com/ajv-validator), MIT License.
+- fast-deep-equal, json-schema-traverse (https://github.com/epoberezkin), MIT License.
+- fast-uri (https://github.com/fastify/fast-uri), BSD 3-Clause License.
+- yaml (https://github.com/eemeli/yaml), ISC License.
