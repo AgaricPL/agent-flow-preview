@@ -1,0 +1,169 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { parse } from 'yaml';
+import { firstStage, initialState, nextStage } from '../../server/flow/engine.js';
+
+const load = () => parse(fs.readFileSync(new URL('../../skills/dev-loop/flow.yaml', import.meta.url), 'utf8'));
+const flow = load();
+
+// Walk the flow: each entry of `script` is a report (step defaults to current).
+function walk(f, script) {
+  let d = firstStage(f);
+  let state = initialState(f);
+  const directives = [d];
+  const decisions = [];
+  for (const rep of script) {
+    if (d.kind === 'end') break;
+    const r = nextStage(f, state, { step: d.step, status: 'done', ...rep });
+    d = r.directive;
+    state = r.state;
+    directives.push(d);
+    decisions.push(...r.gateDecisions);
+  }
+  return { directives, decisions, state };
+}
+const pass = { vars: { 'tests.result': 'pass' } };
+const fail = { status: 'failed', vars: { 'tests.result': 'fail' } };
+const advanceTo = (step) => {
+  const script = { gather: [], plan: [{}], impl: [{}, {}], verify: [{}, {}, {}], review: [{}, {}, {}, pass] }[step];
+  return walk(flow, script).directives.at(-1);
+};
+
+test('happy path: gather→plan→impl→verify→review→summary→done', () => {
+  const { directives } = walk(flow, [{}, {}, {}, pass, {}, {}]);
+  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'impl', 'verify', 'review', 'summary', 'done']);
+  assert.equal(directives.at(-1).kind, 'end');
+  assert.equal(directives.at(-1).notify, false);
+});
+
+test('plan runs on high subagent with effort high', () => {
+  const d = advanceTo('plan');
+  assert.equal(d.subagent, 'agentflow-high');
+  assert.equal(d.effort, 'high');
+  assert.equal(d.tier, 'high');
+});
+
+test('impl runs in main session; effort absent', () => {
+  const d = advanceTo('impl');
+  assert.equal(d.subagent, null);
+  assert.equal(d.tier, 'inherit');
+  assert.ok(!('effort' in d));
+});
+
+test('verify runs on low', () => assert.equal(advanceTo('verify').subagent, 'agentflow-low'));
+
+test('first stage and initial state agree', () => {
+  const d = firstStage(flow);
+  assert.equal(d.step, 'gather');
+  assert.equal(d.attempt, 1);
+  assert.deepEqual(initialState(flow), { current: 'gather', vars: {}, attempts: { gather: 1 } });
+});
+
+test('first fail → fix on mid, second fail → fix on high, third → stop_notify', () => {
+  const { directives } = walk(flow, [{}, {}, {}, fail, fail, fail, fail, fail]);
+  const tail = directives.slice(3).map((d) => [d.step, d.tier, d.attempt]);
+  assert.deepEqual(tail, [
+    ['verify', 'low', 1],
+    ['fix', 'mid', 1],
+    ['verify', 'low', 2],
+    ['fix', 'high', 2],
+    ['verify', 'low', 3],
+    ['stop_notify', undefined, undefined],
+  ]);
+  const last = directives.at(-1);
+  assert.equal(last.kind, 'end');
+  assert.equal(last.notify, true);
+  assert.equal(directives.find((d) => d.step === 'fix').subagent, 'agentflow-mid');
+});
+
+test('passing tests resets attempts', () => {
+  const { directives, state } = walk(flow, [{}, {}, {}, fail, {}, pass]);
+  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'impl', 'verify', 'fix', 'verify', 'review']);
+  assert.deepEqual(state.attempts, { review: 1 });
+  // a later loop starts at fix attempt 1 again
+  const r = nextStage(flow, { ...state, current: 'verify' }, { step: 'verify', status: 'failed', vars: { 'tests.result': 'fail' } });
+  assert.equal(r.directive.step, 'fix');
+  assert.equal(r.directive.attempt, 1);
+  assert.equal(r.directive.tier, 'mid');
+});
+
+test('gate decisions are reported', () => {
+  const r = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'done', vars: { 'tests.result': 'fail' } });
+  assert.deepEqual(r.gateDecisions[0], { gate: 'tests_ok', var: 'tests.result', value: 'fail', op: 'is', operand: 'pass', result: 'no' });
+  assert.deepEqual(r.gateDecisions[1], { gate: 'retries_left', var: 'attempt', value: 0, op: 'lt', operand: 2, result: 'yes' });
+  assert.equal(r.directive.step, 'fix');
+});
+
+function initialStateAt(step) {
+  return { current: step, vars: {}, attempts: { [step]: 1 } };
+}
+
+test('failed without vars before tests gate sets tests.result=fail', () => {
+  const r = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'failed' });
+  assert.equal(r.state.vars['tests.result'], 'fail');
+  assert.equal(r.directive.step, 'fix');
+});
+
+test('failed without vars elsewhere routes normally', () => {
+  const r = nextStage(flow, initialStateAt('gather'), { step: 'gather', status: 'failed' });
+  assert.equal(r.directive.step, 'plan');
+  assert.ok(!('tests.result' in r.state.vars));
+});
+
+test('deviation recorded and accepted', () => {
+  const r = nextStage(flow, initialStateAt('verify'), { step: 'review', status: 'done' });
+  assert.deepEqual(r.deviation, { expected: 'verify', reported: 'review' });
+  assert.equal(r.directive.step, 'summary');
+  const ok = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'done', vars: pass.vars });
+  assert.ok(!('deviation' in ok));
+});
+
+test('disabled stages are skipped (plan→git_prep→impl, summary→commit→pull_request→done)', () => {
+  assert.equal(nextStage(flow, initialStateAt('plan'), { step: 'plan', status: 'done' }).directive.step, 'impl');
+  const r = nextStage(flow, initialStateAt('summary'), { step: 'summary', status: 'done' });
+  assert.equal(r.directive.step, 'done');
+  assert.equal(r.directive.kind, 'end');
+});
+
+test('does not mutate input state or flow', () => {
+  const f = load();
+  const frozen = JSON.parse(JSON.stringify(f));
+  const s = { current: 'verify', vars: { a: 1 }, attempts: { verify: 1 } };
+  const copy = JSON.parse(JSON.stringify(s));
+  nextStage(f, s, { step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
+  assert.deepEqual(s, copy);
+  assert.deepEqual(f, frozen);
+});
+
+test('stage.duration gate uses report.durationSeconds', () => {
+  const f = {
+    start: 'a',
+    steps: {
+      a: { type: 'stage', title: 'A', next: 'g' },
+      g: { type: 'gate', title: 'G', when: { var: 'stage.duration', gt: 10 }, yes: 'slow', no: 'fast' },
+      slow: { type: 'end', title: 'Slow' },
+      fast: { type: 'end', title: 'Fast' },
+    },
+  };
+  const s = initialState(f);
+  assert.equal(nextStage(f, s, { step: 'a', status: 'done', durationSeconds: 30 }).directive.step, 'slow');
+  assert.equal(nextStage(f, s, { step: 'a', status: 'done', durationSeconds: 3 }).directive.step, 'fast');
+});
+
+test('loop guard ends a gateless-by-config loop', () => {
+  const f = {
+    start: 'g1',
+    steps: {
+      a: { type: 'stage', title: 'A', next: 'g1' },
+      g1: { type: 'gate', title: 'G1', when: { var: 'x', is: 1 }, yes: 'g2', no: 'g2' },
+      g2: { type: 'gate', title: 'G2', when: { var: 'x', is: 1 }, yes: 'g1', no: 'g1' },
+    },
+  };
+  const d = firstStage(f);
+  assert.equal(d.kind, 'end');
+  assert.equal(d.title, 'Flow loop guard');
+  const r = nextStage(f, { current: 'x', vars: {}, attempts: {} }, { step: 'a', status: 'done' });
+  assert.equal(r.directive.title, 'Flow loop guard');
+  assert.equal(r.gateDecisions.length, 50);
+});
