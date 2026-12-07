@@ -1,0 +1,333 @@
+{
+  "id": "20261207T100000-add-csv-export-to-reports",
+  "project": "demo-shop-2340ba31",
+  "skill": "dev-loop",
+  "title": "Add CSV export to reports",
+  "tool": "claude-code",
+  "projectDir": "/home/dev/demo-shop",
+  "status": "running",
+  "createdAt": "2026-12-07T10:00:00.000Z",
+  "updatedAt": "2026-12-07T10:10:20.000Z",
+  "flowSnapshot": {
+    "version": 1,
+    "name": "dev-loop",
+    "description": "Default coding loop with cheap tests and escalation.",
+    "start": "gather",
+    "steps": {
+      "gather": {
+        "type": "stage",
+        "title": "Context",
+        "next": "plan"
+      },
+      "plan": {
+        "type": "stage",
+        "title": "Plan",
+        "tier": "high",
+        "effort": "high",
+        "agent": "planner",
+        "questions": "batch",
+        "next": "git_prep"
+      },
+      "git_prep": {
+        "type": "stage",
+        "title": "Git preparation",
+        "enabled": false,
+        "next": "impl"
+      },
+      "impl": {
+        "type": "stage",
+        "title": "Implementation",
+        "tier": "inherit",
+        "next": "verify"
+      },
+      "verify": {
+        "type": "stage",
+        "title": "Tests",
+        "tier": "low",
+        "agent": "tester",
+        "next": "tests_ok"
+      },
+      "tests_ok": {
+        "type": "gate",
+        "title": "Tests passed?",
+        "when": {
+          "var": "tests.result",
+          "is": "pass"
+        },
+        "yes": "review",
+        "no": "retries_left",
+        "reset_attempts": true
+      },
+      "retries_left": {
+        "type": "gate",
+        "title": "Attempts left?",
+        "when": {
+          "var": "attempt",
+          "lt": 2
+        },
+        "yes": "fix",
+        "no": "stop_notify"
+      },
+      "fix": {
+        "type": "stage",
+        "title": "Fix",
+        "escalate": [
+          "mid",
+          "high"
+        ],
+        "agent": "fixer",
+        "next": "verify"
+      },
+      "review": {
+        "type": "stage",
+        "title": "Review",
+        "tier": "mid",
+        "agent": "reviewer",
+        "next": "summary"
+      },
+      "summary": {
+        "type": "stage",
+        "title": "Summary",
+        "next": "commit"
+      },
+      "commit": {
+        "type": "stage",
+        "title": "Commit",
+        "enabled": false,
+        "next": "pull_request"
+      },
+      "pull_request": {
+        "type": "stage",
+        "title": "Pull request",
+        "enabled": false,
+        "next": "done"
+      },
+      "stop_notify": {
+        "type": "end",
+        "title": "Stopped — needs you",
+        "notify": true
+      },
+      "done": {
+        "type": "end",
+        "title": "Done"
+      }
+    }
+  },
+  "currentStep": "fix",
+  "engine": {
+    "current": "fix",
+    "vars": {
+      "plan.needs_answers": false,
+      "tests.result": "fail"
+    },
+    "attempts": {
+      "gather": 1,
+      "plan": 1,
+      "impl": 1,
+      "verify": 1,
+      "fix": 1
+    }
+  },
+  "steps": [
+    {
+      "id": "gather",
+      "title": "Context",
+      "status": "done",
+      "tier": "inherit",
+      "subagent": null,
+      "modelConfigured": "session",
+      "attempt": 1,
+      "startedAt": "2026-12-07T10:00:00.000Z",
+      "segments": [
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:00:00.000Z",
+          "endedAt": "2026-12-07T10:00:42.000Z"
+        }
+      ],
+      "files": [],
+      "commands": [],
+      "questions": [],
+      "approvals": [],
+      "gateDecisions": [],
+      "endedAt": "2026-12-07T10:00:42.000Z",
+      "durationSeconds": 42,
+      "summary": "Read the reports controller and view."
+    },
+    {
+      "id": "plan",
+      "title": "Plan",
+      "status": "done",
+      "tier": "high",
+      "subagent": "agentflow-high",
+      "modelConfigured": "opus",
+      "attempt": 1,
+      "startedAt": "2026-12-07T10:00:42.000Z",
+      "segments": [
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:00:42.000Z",
+          "endedAt": "2026-12-07T10:01:12.000Z"
+        },
+        {
+          "kind": "waiting_answer",
+          "startedAt": "2026-12-07T10:01:12.000Z",
+          "endedAt": "2026-12-07T10:02:47.000Z"
+        },
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:02:47.000Z",
+          "endedAt": "2026-12-07T10:03:37.000Z"
+        }
+      ],
+      "files": [],
+      "commands": [],
+      "questions": [
+        {
+          "text": "Should the export include archived rows?",
+          "askedAt": "2026-12-07T10:01:12.000Z",
+          "answeredAt": "2026-12-07T10:02:47.000Z",
+          "answer": "No, only active rows."
+        }
+      ],
+      "approvals": [],
+      "gateDecisions": [],
+      "endedAt": "2026-12-07T10:03:37.000Z",
+      "durationSeconds": 175,
+      "modelUsed": "opus",
+      "summary": "Plan: add an export action, a CSV writer and a button."
+    },
+    {
+      "id": "impl",
+      "title": "Implementation",
+      "status": "done",
+      "tier": "inherit",
+      "subagent": null,
+      "modelConfigured": "session",
+      "attempt": 1,
+      "startedAt": "2026-12-07T10:03:37.000Z",
+      "segments": [
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:03:37.000Z",
+          "endedAt": "2026-12-07T10:05:37.000Z"
+        },
+        {
+          "kind": "waiting_approval",
+          "startedAt": "2026-12-07T10:05:37.000Z",
+          "detail": "npm install csv-stringify",
+          "endedAt": "2026-12-07T10:05:55.000Z"
+        },
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:05:55.000Z",
+          "endedAt": "2026-12-07T10:09:15.000Z"
+        }
+      ],
+      "files": [
+        {
+          "path": "src/reports/export.js",
+          "change": "added"
+        },
+        {
+          "path": "src/reports/view.jsx",
+          "change": "modified"
+        }
+      ],
+      "commands": [
+        "npm install csv-stringify",
+        "API_TOKEN=*** npm run seed"
+      ],
+      "questions": [],
+      "approvals": [
+        {
+          "command": "npm install csv-stringify",
+          "waitSeconds": 18
+        }
+      ],
+      "gateDecisions": [],
+      "endedAt": "2026-12-07T10:09:15.000Z",
+      "durationSeconds": 338,
+      "summary": "Added export action and button."
+    },
+    {
+      "id": "verify",
+      "title": "Tests",
+      "status": "done",
+      "tier": "low",
+      "subagent": "agentflow-low",
+      "modelConfigured": "haiku",
+      "attempt": 1,
+      "startedAt": "2026-12-07T10:09:15.000Z",
+      "segments": [
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:09:15.000Z",
+          "endedAt": "2026-12-07T10:10:20.000Z"
+        }
+      ],
+      "files": [],
+      "commands": [
+        "npm test"
+      ],
+      "questions": [],
+      "approvals": [],
+      "gateDecisions": [
+        {
+          "gate": "tests_ok",
+          "var": "tests.result",
+          "value": "fail",
+          "op": "is",
+          "operand": "pass",
+          "result": "no"
+        },
+        {
+          "gate": "retries_left",
+          "var": "attempt",
+          "value": 0,
+          "op": "lt",
+          "operand": 2,
+          "result": "yes"
+        }
+      ],
+      "endedAt": "2026-12-07T10:10:20.000Z",
+      "durationSeconds": 65,
+      "modelUsed": "haiku",
+      "summary": "2 tests failed: header row missing."
+    },
+    {
+      "id": "fix",
+      "title": "Fix",
+      "status": "running",
+      "tier": "mid",
+      "subagent": "agentflow-mid",
+      "modelConfigured": "sonnet",
+      "attempt": 1,
+      "startedAt": "2026-12-07T10:10:20.000Z",
+      "segments": [
+        {
+          "kind": "agent",
+          "startedAt": "2026-12-07T10:10:20.000Z"
+        }
+      ],
+      "files": [],
+      "commands": [],
+      "questions": [],
+      "approvals": [],
+      "gateDecisions": []
+    }
+  ],
+  "deviations": [],
+  "unfixed": [],
+  "models": {
+    "high": "opus",
+    "mid": "sonnet",
+    "low": "haiku"
+  },
+  "agentsLoaded": {
+    "high": true,
+    "mid": true,
+    "low": true
+  },
+  "task": "Add CSV export button to the reports page"
+}
