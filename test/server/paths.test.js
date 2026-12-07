@@ -21,8 +21,10 @@ test('slug is stable and safe for spaces/backslashes', () => {
   assert.match(s, /^my-app-[0-9a-f]{8}$/);
   assert.equal(s, projectSlug('C:\\Work Dir\\My App'));
 });
-test('Windows-style paths hash case-insensitively; POSIX paths do not', () => {
+test('Windows-style paths hash case-insensitively', () => {
   assert.equal(projectSlug('C:\\Work Dir\\My App'), projectSlug('c:\\work dir\\my app'));
+});
+test('POSIX paths hash case-sensitively', { skip: process.platform === 'win32' }, () => {
   assert.notEqual(projectSlug('/srv/My App'), projectSlug('/srv/my app'));
 });
 test('POSIX slug uses basename and sanitizes', () => {
