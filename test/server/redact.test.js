@@ -15,3 +15,20 @@ test('redact leaves plain text and non-strings alone', () => {
   assert.equal(redact('nothing here'), 'nothing here');
   assert.equal(redact(undefined), undefined);
 });
+
+test('redact masks quoted values and keeps quotes', () => {
+  assert.equal(redact('password="hunter2"'), 'password="***"');
+  assert.equal(redact("TOKEN='abc123'"), "TOKEN='***'");
+  assert.equal(redact('password="two words"'), 'password="***"');
+});
+test('redact masks prefixed/hyphenated keys', () => {
+  assert.equal(redact('access_token=abc'), 'access_token=***');
+  assert.equal(redact('client_secret=xyz'), 'client_secret=***');
+  assert.equal(redact('x-api-key=abc'), 'x-api-key=***');
+  assert.equal(redact('x-api-key: abc'), 'x-api-key: ***');
+  assert.equal(redact('password: abc'), 'password: ***');
+});
+test('redact does not touch CLI flag forms or unrelated text', () => {
+  assert.equal(redact('--password abc'), '--password abc');
+  assert.equal(redact('tokenizer is fine'), 'tokenizer is fine');
+});

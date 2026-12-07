@@ -1,7 +1,11 @@
 // Masks secrets in free text before it is stored in a run file.
 const RULES = [
   [/(Authorization:\s*Bearer\s+)[^\s"']+/gi, '$1***'],
-  [/\b((?:token|password|secret|api_?key)=)[^\s&"']+/gi, '$1***'],
+  [/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&"']+)/gi,
+    (m, pre) => {
+      const q = m[pre.length];
+      return q === '"' || q === "'" ? `${pre}${q}***${q}` : `${pre}***`;
+    }],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '***'],
 ];
 
