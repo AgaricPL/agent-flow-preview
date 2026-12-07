@@ -15221,7 +15221,7 @@ var USAGE = `Usage: agentflow <command>
 
 Commands:
   open            Start (or reuse) the live board and open it in the browser
-  doctor [--fix]  Check the environment; --fix regenerates Claude Code agent files`;
+  doctor [--fix]  Check the environment; --fix regenerates Claude Code and Cursor agent files`;
 function probeBoard(port, timeoutMs = 800) {
   return new Promise((resolve) => {
     let done = false;
@@ -15289,7 +15289,19 @@ async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false
   }
   const result = { node: process.version, agentflowHome: agentflowHome(env), toolDirs: tools, board: { url }, configWarnings };
   if (fix && cfg) {
-    result.agents = generateAgents({ tool: "claude-code", agentsDir: tools["claude-code"].agentsDir, models: cfg.models });
+    result.agents = {};
+    for (const tool of AGENT_TOOLS) {
+      let models = cfg.models;
+      if (tool !== "claude-code") {
+        try {
+          models = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "dev-loop", tool, env }).models;
+        } catch (e) {
+          configWarnings.push({ message: e.message });
+          continue;
+        }
+      }
+      result.agents[tool] = generateAgents({ tool, agentsDir: tools[tool].agentsDir, models });
+    }
   }
   return result;
 }
@@ -15305,8 +15317,9 @@ function formatDoctor(r) {
   const out = rows.map(([k, v]) => `${k.padEnd(w)}  ${v}`);
   for (const x of r.configWarnings) out.push(`  - ${x.path ? `${x.path}${x.line ? `:${x.line}` : ""}: ` : ""}${x.message}`);
   if (r.agents) {
-    const a = r.agents;
-    out.push(`agents  written ${a.written.length}, unchanged ${a.unchanged.length}, skipped ${a.skipped.length}, removed ${a.removed.length}`);
+    for (const [tool, a] of Object.entries(r.agents)) {
+      out.push(`agents ${tool}  written ${a.written.length}, unchanged ${a.unchanged.length}, skipped ${a.skipped.length}, removed ${a.removed.length}`);
+    }
   }
   return out.join("\n");
 }
