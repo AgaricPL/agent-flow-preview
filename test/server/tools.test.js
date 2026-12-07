@@ -29,7 +29,9 @@ function setup({ ensureBoard } = {}) {
     return JSON.parse(readFileSync(join(env.AGENTFLOW_HOME, 'runs', project, `${id}.json`), 'utf8'));
   };
   const tick = (s) => { clock.t += s * 1000; };
-  return { tmp, env, tmpProj, tools, deps, runFile, tick, boardCalls };
+  // A new server process (next agent session) over the same home and tool dir.
+  const restart = () => createTools({ pluginRoot, env, deps });
+  return { tmp, env, tmpProj, tools, deps, runFile, tick, boardCalls, restart };
 }
 
 test('flow_start returns first directive, board url and creates run', async () => {
@@ -90,8 +92,9 @@ test('non claude-code tool skips agents with warning and runs subagent stages in
 });
 
 test('full loop with one failure escalates and records timings', async () => {
-  const { tools, tmpProj, runFile, tick } = setup();
-  await tools.flow_start({ title: 'Warm', project_dir: tmpProj }); // first run generates agent files
+  const { tools: warm, tmpProj, runFile, tick, restart } = setup();
+  await warm.flow_start({ title: 'Warm', project_dir: tmpProj }); // a previous session generated the agent files
+  const tools = restart();
   const s = await tools.flow_start({ title: 'Loop', project_dir: tmpProj });
   const id = s.run_id;
   tick(10);
@@ -220,10 +223,29 @@ test('first-generation run does not name subagents the session has not loaded', 
   assert.equal(runFile(s.run_id).steps[1].modelConfigured, 'session');
 });
 
+test('agent files written by this process stay unloaded for later runs of the same process', async () => {
+  const { tools, tmpProj, runFile, restart } = setup();
+  const first = await tools.flow_start({ title: 'First', project_dir: tmpProj });
+  assert.equal(first.agents_reload_needed, true);
+  const second = await tools.flow_start({ title: 'Second', project_dir: tmpProj });
+  assert.equal(second.ok, true, second.message);
+  assert.equal(second.agents_reload_needed, false);
+  const r = await tools.flow_step({ run_id: second.run_id, step: 'gather', status: 'done' });
+  assert.equal(r.directive.step, 'plan');
+  assert.equal(r.directive.subagent, null);
+  const run = runFile(second.run_id);
+  assert.deepEqual(run.agentsLoaded, { high: false, mid: false, low: false });
+  assert.equal(run.steps[1].modelConfigured, 'session');
+  // The next session (new process) has the files loaded.
+  const next = await restart().flow_start({ title: 'Next', project_dir: tmpProj });
+  assert.deepEqual(runFile(next.run_id).agentsLoaded, { high: true, mid: true, low: true });
+});
+
 test('tier whose file is user-owned is not routed to a subagent', async () => {
-  const { tools, tmpProj, env, runFile } = setup();
-  await tools.flow_start({ title: 'Warm', project_dir: tmpProj });
+  const { tools: warm, tmpProj, env, runFile, restart } = setup();
+  await warm.flow_start({ title: 'Warm', project_dir: tmpProj });
   writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'agents', 'agentflow-high.md'), 'my own agent\n');
+  const tools = restart();
   const s = await tools.flow_start({ title: 'User file', project_dir: tmpProj });
   assert.equal(s.agents_reload_needed, false);
   let r = await tools.flow_step({ run_id: s.run_id, step: 'gather', status: 'done' });

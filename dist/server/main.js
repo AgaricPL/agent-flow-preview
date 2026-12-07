@@ -45196,6 +45196,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
   const store = new RunStore(runsDir, { now });
   const version3 = readVersion(pluginRoot2);
   let board = null;
+  let wroteAgentsThisProcess = false;
   async function boardUrl(settings, warnings) {
     if (board?.owner) return board.url;
     try {
@@ -45241,13 +45242,14 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
         const gen = deps.generateAgents ?? generateAgents;
         const res = gen({ tool, agentsDir: path8.join(toolDirs(env)["claude-code"], "agents"), models: cfg.models });
         reload = Boolean(res.firstTime || res.written.length > 0);
+        if (reload) wroteAgentsThisProcess = true;
         const skippedTiers = /* @__PURE__ */ new Set();
         for (const s of res.skipped ?? []) {
           warnings.push({ message: `subagent file not overwritten (${s.reason})`, path: s.file });
           const m = /agentflow-(high|mid|low)\.md$/.exec(s.file ?? "");
           if (m) skippedTiers.add(m[1]);
         }
-        if (!reload) for (const t of TIERS2) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== "inherit";
+        if (!wroteAgentsThisProcess) for (const t of TIERS2) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== "inherit";
       } catch (e) {
         warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
       }

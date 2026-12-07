@@ -180,6 +180,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   const store = new RunStore(runsDir, { now });
   const version = readVersion(pluginRoot);
   let board = null; // kept for the life of the process while we own it
+  // Claude Code loads subagent files at session start. Once this process (one
+  // agent session) wrote them, no tier is loaded for any later run it starts.
+  let wroteAgentsThisProcess = false;
 
   async function boardUrl(settings, warnings) {
     if (board?.owner) return board.url;
@@ -231,6 +234,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         const gen = deps.generateAgents ?? realGenerateAgents;
         const res = gen({ tool, agentsDir: path.join(toolDirs(env)['claude-code'], 'agents'), models: cfg.models });
         reload = Boolean(res.firstTime || res.written.length > 0);
+        if (reload) wroteAgentsThisProcess = true;
         const skippedTiers = new Set();
         for (const s of res.skipped ?? []) {
           warnings.push({ message: `subagent file not overwritten (${s.reason})`, path: s.file });
@@ -238,7 +242,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
           if (m) skippedTiers.add(m[1]);
         }
         // New or changed files load only in the next session.
-        if (!reload) for (const t of TIERS) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== 'inherit';
+        if (!wroteAgentsThisProcess) for (const t of TIERS) agentsLoaded[t] = !skippedTiers.has(t) && cfg.models[t] !== 'inherit';
       } catch (e) {
         warnings.push({ message: `subagent files not generated: ${e?.message ?? e}` });
       }
