@@ -32,3 +32,15 @@ test('redact does not touch CLI flag forms or unrelated text', () => {
   assert.equal(redact('--password abc'), '--password abc');
   assert.equal(redact('tokenizer is fine'), 'tokenizer is fine');
 });
+
+test('redact masks unterminated quoted values', () => {
+  assert.equal(redact('password="hunter2'), 'password="***');
+  assert.equal(redact("secret='abc def"), "secret='***");
+});
+test('redact does not span newlines', () => {
+  assert.equal(redact('token:\nfoo'), 'token:\nfoo');
+  assert.equal(redact('password="abc\nnext line'), 'password="***\nnext line');
+});
+test('redact masks JSON-style pairs', () => {
+  assert.equal(redact('{"password": "x"}'), '{"password": "***"}');
+});
