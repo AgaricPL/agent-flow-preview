@@ -1,0 +1,93 @@
+version: 1
+name: dev-loop
+description: Default coding loop with cheap tests and escalation.
+start: gather
+
+steps:
+  gather:
+    type: stage
+    title: Context
+    next: plan
+
+  plan:
+    type: stage
+    title: Plan
+    tier: high
+    effort: high
+    agent: planner
+    questions: batch
+    next: git_prep
+
+  git_prep:
+    type: stage
+    title: Git preparation
+    enabled: false
+    next: impl
+
+  impl:
+    type: stage
+    title: Implementation
+    tier: inherit
+    next: verify
+
+  verify:
+    type: stage
+    title: Tests
+    tier: low
+    agent: tester
+    next: tests_ok
+
+  tests_ok:
+    type: gate
+    title: Tests passed?
+    when: { var: tests.result, is: pass }
+    yes: review
+    no: retries_left
+    reset_attempts: true
+
+  retries_left:
+    type: gate
+    title: Attempts left?
+    when: { var: attempt, lt: 2 }
+    yes: fix
+    no: stop_notify
+
+  fix:
+    type: stage
+    title: Fix
+    escalate: [mid, high]
+    agent: fixer
+    next: verify
+
+  review:
+    type: stage
+    title: Review
+    tier: mid
+    agent: reviewer
+    next: summary
+
+  summary:
+    type: stage
+    title: Summary
+    next: commit
+
+  commit:
+    type: stage
+    title: Commit
+    enabled: false
+    next: pull_request
+
+  pull_request:
+    type: stage
+    title: Pull request
+    enabled: false
+    next: done
+
+  stop_notify:
+    type: end
+    title: Stopped — needs you
+    notify: true
+
+  done:
+    type: end
+    title: Done

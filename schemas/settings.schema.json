@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agent-flow-preview.local/schemas/settings.schema.json",
+  "title": "agent-flow-preview settings",
+  "type": "object",
+  "required": ["version"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "tools": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "models": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "high": { "type": "string", "minLength": 1 },
+              "mid": { "type": "string", "minLength": 1 },
+              "low": { "type": "string", "minLength": 1 }
+            }
+          },
+          "effort": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "split_tasks": { "type": "boolean" },
+        "notifications": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "retention_days": { "type": "integer", "minimum": 1 },
+        "stale_after_minutes": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

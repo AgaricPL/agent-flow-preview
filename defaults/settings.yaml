@@ -1,0 +1,17 @@
+version: 1
+
+tools:
+  claude-code:
+    models: { high: opus, mid: sonnet, low: haiku }
+    effort: { high: high }
+  cursor:
+    models: { high: inherit, mid: inherit, low: inherit }
+  antigravity:
+    models: { high: inherit, mid: inherit, low: inherit }
+
+options:
+  split_tasks: false
+  notifications: true
+  port: 8787
+  retention_days: 60
+  stale_after_minutes: 30

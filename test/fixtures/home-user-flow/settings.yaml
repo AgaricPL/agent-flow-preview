@@ -1,0 +1,6 @@
+version: 1
+flow:
+  dev-loop:
+    steps:
+      verify: { tier: high }
+      review: { tier: low }
