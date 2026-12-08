@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeSourcePointer } from '../cli/source.js';
 
 export const COPY_PATHS = [
   'package.json',
@@ -37,5 +38,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const base = process.env.CURSOR_CONFIG_DIR || path.join(os.homedir(), '.cursor');
   const dest = path.join(base, 'plugins', 'local', 'agent-flow-preview');
   const result = syncCursorLocal({ repoRoot, dest });
+  writeSourcePointer({ repoRoot });
   console.log(result.dest);
 }

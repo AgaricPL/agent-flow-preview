@@ -75,8 +75,11 @@ test('prune removes files older than N days', () => {
   const old = store.create(init({ title: 'old' }));
   clock.t = new Date('2026-12-06T00:00:00Z');
   const fresh = store.create(init({ title: 'fresh' }));
+  const log = join(dir, old.project, `${old.id}.log`);
+  writeFileSync(log, 'start\n');
   const n = store.prune(60, new Date('2026-12-07T00:00:00Z').getTime());
   assert.equal(n, 1);
+  assert.equal(existsSync(log), false);
   assert.equal(store.get(old.project, old.id), null);
   assert.ok(store.get(fresh.project, fresh.id));
 });

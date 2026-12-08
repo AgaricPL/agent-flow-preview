@@ -35,8 +35,9 @@ for (const name of Object.keys(schemas)) {
   });
 }
 
-// The process (and the board it may own) lives as long as the agent's stdio connection.
-const exit = () => process.exit(0);
+// This process ends with the agent's stdio connection. The board is a separate
+// process and stays up until its page is closed.
+const exit = () => { log('mcp', 'disconnected'); process.exit(0); };
 process.stdin.on('end', exit);
 process.stdin.on('close', exit);
 

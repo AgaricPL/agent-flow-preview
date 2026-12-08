@@ -3772,7 +3772,7 @@ var require_schemes = __commonJS({
       urnComponent.nss = (uuidComponent.uuid || "").toLowerCase();
       return urnComponent;
     }
-    var http3 = (
+    var http2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "http",
@@ -3785,7 +3785,7 @@ var require_schemes = __commonJS({
       /** @type {SchemeHandler} */
       {
         scheme: "https",
-        domainHost: http3.domainHost,
+        domainHost: http2.domainHost,
         parse: httpParse,
         serialize: httpSerialize
       }
@@ -3829,7 +3829,7 @@ var require_schemes = __commonJS({
     var SCHEMES = (
       /** @type {Record<SchemeName, SchemeHandler>} */
       {
-        http: http3,
+        http: http2,
         https,
         ws,
         wss,
@@ -44603,6 +44603,10 @@ var RunStore = class {
         if (Number.isNaN(ts) || ts === void 0) ts = fs5.statSync(f).mtimeMs;
         if (ts < cutoff) {
           fs5.unlinkSync(f);
+          try {
+            fs5.unlinkSync(f.replace(/\.json$/, ".log"));
+          } catch {
+          }
           count++;
         }
       } catch {
@@ -44739,225 +44743,13 @@ function generateAgents({ tool, agentsDir, models }) {
   return { written, unchanged, skipped, removed, firstTime };
 }
 
-// server/board/ensure.js
-import http2 from "node:http";
-import fs8 from "node:fs";
-import path7 from "node:path";
-
-// server/board/http.js
-import http from "node:http";
+// server/board/detach.js
 import fs7 from "node:fs";
+import { spawn as spawn2 } from "node:child_process";
 import path6 from "node:path";
-var MIME = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".ico": "image/x-icon",
-  ".woff2": "font/woff2",
-  ".map": "application/json"
-};
-var HINT = '<!doctype html><meta charset="utf-8"><title>Agent Flow Preview</title><body style="font-family:sans-serif;padding:2rem"><h1>Agent Flow Preview</h1><p>board not built, run npm run build:web</p></body>';
-var SEG = /^[A-Za-z0-9._-]+$/;
-function sendJson(res, status, body) {
-  const s = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(s);
-}
-function scan(dir) {
-  const out = /* @__PURE__ */ new Map();
-  let projects = [];
-  try {
-    projects = fs7.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const p of projects) {
-    if (!p.isDirectory()) continue;
-    let files = [];
-    try {
-      files = fs7.readdirSync(path6.join(dir, p.name), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const f of files) {
-      if (!f.isFile() || !f.name.endsWith(".json")) continue;
-      try {
-        out.set(`${p.name}/${f.name}`, fs7.statSync(path6.join(dir, p.name, f.name)).mtimeMs);
-      } catch {
-      }
-    }
-  }
-  return out;
-}
-async function startBoardServer({ port, runsDir, webDir, version: version3, pingMs = 15e3, pollMs = 1e3, debounceMs = 100 }) {
-  fs7.mkdirSync(runsDir, { recursive: true });
-  const store = new RunStore(runsDir);
-  const clients = /* @__PURE__ */ new Set();
-  const timers = /* @__PURE__ */ new Set();
-  const pending = /* @__PURE__ */ new Map();
-  let closed = false;
-  let known;
-  let poll;
-  let ping;
-  let watcher = null;
-  const broadcast = (project, id) => {
-    const msg = `event: run
-data: ${JSON.stringify({ project, id })}
 
-`;
-    for (const res of clients) res.write(msg);
-  };
-  const notify = (rel) => {
-    const m = /^([^\\/]+)[\\/]([^\\/]+)\.json$/.exec(rel);
-    if (!m || closed) return;
-    const key = `${m[1]}/${m[2]}`;
-    clearTimeout(pending.get(key));
-    const t = setTimeout(() => {
-      pending.delete(key);
-      if (!closed) broadcast(m[1], m[2]);
-    }, debounceMs);
-    t.unref?.();
-    pending.set(key, t);
-  };
-  function serveStatic(req, res, pathname) {
-    if (!fs7.existsSync(path6.join(webDir, "index.html"))) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      return res.end(HINT);
-    }
-    let rel;
-    try {
-      rel = decodeURIComponent(pathname);
-    } catch {
-      rel = "/";
-    }
-    const root = path6.resolve(webDir);
-    let file2 = path6.resolve(root, "." + path6.posix.normalize("/" + rel));
-    const inside = file2 === root || file2.startsWith(root + path6.sep);
-    let st = null;
-    if (inside) {
-      try {
-        st = fs7.statSync(file2);
-      } catch {
-        st = null;
-      }
-    }
-    if (!inside || !st || !st.isFile()) file2 = path6.join(root, "index.html");
-    fs7.readFile(file2, (err, buf) => {
-      if (err) {
-        res.writeHead(404);
-        return res.end();
-      }
-      res.writeHead(200, { "content-type": MIME[path6.extname(file2).toLowerCase()] || "application/octet-stream" });
-      res.end(buf);
-    });
-  }
-  let allowedHosts = /* @__PURE__ */ new Set();
-  const server2 = http.createServer((req, res) => {
-    if (!allowedHosts.has(String(req.headers.host ?? "").toLowerCase())) {
-      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
-      return res.end("forbidden host");
-    }
-    let pathname;
-    try {
-      pathname = new URL(req.url, "http://127.0.0.1").pathname;
-    } catch {
-      res.writeHead(400);
-      return res.end();
-    }
-    if (pathname === "/api/health") return sendJson(res, 200, { app: "agentflow", version: version3, clients: clients.size });
-    if (pathname === "/api/runs") return sendJson(res, 200, store.list());
-    if (pathname === "/api/stream") {
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
-      res.write(": connected\n\n");
-      clients.add(res);
-      res.on("close", () => clients.delete(res));
-      return;
-    }
-    const m = /^\/api\/runs\/([^/]+)\/([^/]+)$/.exec(pathname);
-    if (m) {
-      let project;
-      let id;
-      try {
-        project = decodeURIComponent(m[1]);
-        id = decodeURIComponent(m[2]);
-      } catch {
-        return sendJson(res, 404, { error: "not_found" });
-      }
-      let run = null;
-      if (SEG.test(project) && SEG.test(id)) {
-        try {
-          run = store.get(project, id);
-        } catch {
-          run = null;
-        }
-      }
-      return run ? sendJson(res, 200, run) : sendJson(res, 404, { error: "not_found" });
-    }
-    if (pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not_found" });
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405);
-      return res.end();
-    }
-    serveStatic(req, res, pathname);
-  });
-  await new Promise((resolve2, reject) => {
-    server2.once("error", reject);
-    server2.listen(port, "127.0.0.1", () => {
-      server2.off("error", reject);
-      resolve2();
-    });
-  });
-  server2.on("error", () => {
-  });
-  known = scan(runsDir);
-  poll = setInterval(() => {
-    const now = scan(runsDir);
-    for (const [f, mt] of now) if (known.get(f) !== mt) notify(f);
-    known = now;
-  }, pollMs);
-  poll.unref?.();
-  try {
-    watcher = fs7.watch(runsDir, { recursive: true }, (_ev, name) => {
-      if (name) notify(String(name));
-    });
-    watcher.on("error", () => {
-    });
-  } catch {
-    watcher = null;
-  }
-  ping = setInterval(() => {
-    for (const res of clients) res.write(": ping\n\n");
-  }, pingMs);
-  ping.unref?.();
-  const actual = server2.address().port;
-  allowedHosts = /* @__PURE__ */ new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
-  return {
-    port: actual,
-    clientCount: () => clients.size,
-    close() {
-      closed = true;
-      clearInterval(poll);
-      clearInterval(ping);
-      for (const t of pending.values()) clearTimeout(t);
-      pending.clear();
-      try {
-        watcher?.close();
-      } catch {
-      }
-      for (const res of clients) res.end();
-      clients.clear();
-      return new Promise((resolve2) => {
-        server2.close(() => resolve2());
-        server2.closeAllConnections?.();
-      });
-    }
-  };
-}
+// server/board/ensure.js
+import http from "node:http";
 
 // server/board/open.js
 import { spawn } from "node:child_process";
@@ -44984,7 +44776,7 @@ function openBrowser(url2) {
 }
 
 // server/board/ensure.js
-function probe(port, timeoutMs = 800) {
+function probeBoard(port, timeoutMs = 800) {
   return new Promise((resolve2) => {
     let done = false;
     const fin = (v) => {
@@ -44993,7 +44785,7 @@ function probe(port, timeoutMs = 800) {
         resolve2(v);
       }
     };
-    const req = http2.get({ host: "127.0.0.1", port, path: "/api/health", timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: "127.0.0.1", port, path: "/api/health", timeout: timeoutMs }, (res) => {
       let b = "";
       res.setEncoding("utf8");
       res.on("data", (c) => {
@@ -45016,70 +44808,100 @@ function probe(port, timeoutMs = 800) {
     req.on("error", (e) => fin({ kind: e.code === "ECONNREFUSED" ? "refused" : "other" }));
   });
 }
-function writeServerJson(home2, data) {
-  try {
-    fs8.mkdirSync(home2, { recursive: true });
-    writeFileAtomic(path7.join(home2, "server.json"), JSON.stringify(data));
-  } catch {
-  }
+
+// server/board/detach.js
+var START_GRACE_MS = 30 * 6e4;
+function spawnDetached(execPath, args, env) {
+  const child = spawn2(execPath, args, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env
+  });
+  child.on("error", () => {
+  });
+  child.unref();
+  return child;
 }
-async function ensureBoard({ basePort = 8787, range = 10, runsDir, webDir, home: home2, version: version3, open: open2 = openBrowser, openDelayMs = 1500 }) {
-  let result = null;
-  let server2 = null;
-  for (let port = basePort; port < basePort + range && !result; port++) {
-    const p = await probe(port);
-    if (p.kind === "agentflow") {
-      result = { port, owner: false, clients: p.clients };
-    } else if (p.kind === "refused") {
-      try {
-        server2 = await startBoardServer({ port, runsDir, webDir, version: version3 });
-        result = { port: server2.port, owner: true };
-        if (home2) writeServerJson(home2, { port: server2.port, pid: process.pid, version: version3 });
-      } catch (e) {
-        if (e.code === "EADDRINUSE" || e.code === "EACCES") {
-          for (let i = 0; i < 10 && !result; i++) {
-            const q = await probe(port);
-            if (q.kind === "agentflow") result = { port, owner: false, clients: q.clients };
-            else if (i < 9) await new Promise((r) => setTimeout(r, 100));
-          }
-        }
-      }
-    }
+async function findBoard(basePort, range, probe) {
+  for (let port = basePort; port < basePort + range; port++) {
+    const hit = await probe(port);
+    if (hit?.kind === "agentflow") return `http://127.0.0.1:${port}`;
   }
-  if (!result) {
-    const e = new Error(`no free port in ${basePort}-${basePort + range - 1}`);
-    e.code = "no_port";
-    throw e;
-  }
-  const url2 = `http://127.0.0.1:${result.port}`;
-  const enabled = process.env.AGENTFLOW_NO_OPEN !== "1";
-  let timer = null;
-  if (enabled) {
-    timer = setTimeout(async () => {
-      let clients = result.clients ?? 0;
-      if (result.owner) clients = server2.clientCount();
-      else {
-        const h = await probe(result.port);
-        clients = h.kind === "agentflow" ? h.clients : 1;
-      }
-      if (clients === 0) {
+  return null;
+}
+async function ensureDetachedBoard({
+  basePort = 8787,
+  range = 10,
+  home: home2,
+  pluginRoot: pluginRoot2,
+  env = process.env,
+  open: open2 = openBrowser,
+  spawn: spawnImpl = spawnDetached,
+  execPath = process.execPath,
+  probe = probeBoard,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  waitMs = 1e4
+} = {}) {
+  const existing = await findBoard(basePort, range, probe);
+  if (existing) return { url: existing, owner: false, opened: false, async close() {
+  } };
+  const sourceCli = path6.join(pluginRoot2, "cli", "agentflow.js");
+  const script = fs7.existsSync(sourceCli) ? sourceCli : path6.join(pluginRoot2, "dist", "cli", "agentflow.js");
+  const childEnv = { ...env };
+  if (home2) childEnv.AGENTFLOW_HOME = home2;
+  spawnImpl(execPath, [script, "serve"], childEnv);
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    const url2 = await findBoard(basePort, range, probe);
+    if (url2) {
+      if (env.AGENTFLOW_NO_OPEN !== "1") {
         try {
           open2(url2);
         } catch {
         }
       }
-    }, openDelayMs);
-    timer.unref?.();
-  }
-  return {
-    url: url2,
-    owner: result.owner,
-    opened: enabled,
-    async close() {
-      clearTimeout(timer);
-      if (server2) await server2.close();
+      return { url: url2, owner: false, opened: true, async close() {
+      } };
     }
+    await sleep(100);
+  }
+  const e = new Error("board did not start");
+  e.code = "no_port";
+  throw e;
+}
+
+// server/runs/journal.js
+import fs8 from "node:fs";
+import path7 from "node:path";
+var MAX_ROWS = 400;
+var MAX_LINE = 2e3;
+function journalLine(entry) {
+  const parts = [entry.at, entry.kind];
+  if (entry.step) parts.push(entry.step);
+  if (entry.status) parts.push(entry.status);
+  let line = parts.join(" ");
+  if (entry.next) line += ` \u2192 ${entry.next}`;
+  if (entry.text) line += `  ${String(entry.text).replace(/\s+/g, " ").trim()}`;
+  return line.slice(0, MAX_LINE);
+}
+function pushJournal(run, entry) {
+  const row = {
+    at: entry.at,
+    kind: entry.kind,
+    ...entry.step ? { step: entry.step } : {},
+    ...entry.status ? { status: entry.status } : {},
+    ...entry.next ? { next: entry.next } : {},
+    ...entry.text ? { text: String(entry.text).replace(/\s+/g, " ").trim().slice(0, MAX_LINE) } : {}
   };
+  (run.journal ??= []).push(row);
+  if (run.journal.length > MAX_ROWS) run.journal.splice(0, run.journal.length - MAX_ROWS);
+  return journalLine(row);
+}
+function appendRunLog(file2, line) {
+  fs8.mkdirSync(path7.dirname(file2), { recursive: true });
+  fs8.appendFileSync(file2, `${line}
+`, "utf8");
 }
 
 // server/mcp/tools.js
@@ -45119,7 +44941,7 @@ var schemas = {
   }
 };
 var descriptions = {
-  flow_start: "Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.",
+  flow_start: "Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.",
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known. Follow the returned directive; if stop is present, tell the user why and stop.',
   flow_event: "Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason).",
   flow_finish: "Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.",
@@ -45241,14 +45063,33 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
   const iso = () => now().toISOString();
   const store = new RunStore(runsDir, { now });
   const version3 = readVersion(pluginRoot2);
+  function remember(run, entry) {
+    const line = pushJournal(run, entry);
+    try {
+      appendRunLog(path8.join(runsDir, run.project, `${run.id}.log`), line);
+    } catch {
+    }
+  }
   let board = null;
   let wroteAgentsThisProcess = false;
-  async function boardUrl(settings, warnings) {
+  async function boardUrl(settings, warnings, tool) {
     if (board?.owner) return board.url;
     try {
-      const ensure = deps.ensureBoard ?? ensureBoard;
+      const ensure = deps.ensureBoard ?? ensureDetachedBoard;
       const port = Number(settings?.options?.port) || 8787;
-      board = await ensure({ basePort: port, range: 10, runsDir, webDir: path8.join(pluginRoot2, "dist", "web"), home: home2, version: version3 });
+      const cursor = tool === "cursor" ? { open: () => {
+      } } : {};
+      board = await ensure({
+        basePort: port,
+        range: 10,
+        runsDir,
+        webDir: path8.join(pluginRoot2, "dist", "web"),
+        home: home2,
+        pluginRoot: pluginRoot2,
+        env,
+        version: version3,
+        ...cursor
+      });
       return board.url;
     } catch (e) {
       warnings.push({ message: `board not started: ${e?.message ?? e}` });
@@ -45306,7 +45147,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     } else {
       warnings.push({ message: `subagent files are not generated for tool ${tool} in this version; all stages run in the main session` });
     }
-    const url2 = await boardUrl(cfg.settings, warnings);
+    const url2 = await boardUrl(cfg.settings, warnings, tool);
     const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
     const at = iso();
     let directive;
@@ -45318,6 +45159,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       directive = adjustDirective(firstStage(cfg.flow), run);
       if (directive.kind === "stage") openStepEntry(run, directive, at);
       else run.currentStep = directive.step;
+      remember(run, { at, kind: "start", step: directive.step, text: title });
     });
     const stages = Object.entries(cfg.flow.steps).map(([step, s]) => ({ step, title: s.title, type: s.type, enabled: s.enabled !== false }));
     return {
@@ -45325,6 +45167,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       run_id: `${created.project}/${created.id}`,
       project: created.project,
       board_url: url2,
+      ...tool === "cursor" && url2 ? { open_board: "Open board_url in the IDE browser now, before Context. Do not wait for the user to click. If it already shows this URL, do not open a second tab." } : {},
       directive,
       stages,
       agents_reload_needed: reload,
@@ -45368,6 +45211,14 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
       }
+      remember(run, {
+        at,
+        kind: "step",
+        step: input2.step,
+        status: input2.status,
+        next: directive.step,
+        ...input2.summary !== void 0 ? { text: redact(input2.summary) } : {}
+      });
       return out;
     });
   };
@@ -45379,13 +45230,16 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     return mutate(input2.run_id, (run) => {
       const entry = activeEntry(run);
       if (input2.type === "deviation") {
-        run.deviations.push({ at, step: run.currentStep, reason: redact(str(data.reason ?? data.text)) });
+        const reason = redact(str(data.reason ?? data.text));
+        run.deviations.push({ at, step: run.currentStep, reason });
+        remember(run, { at, kind: "deviation", step: run.currentStep, text: reason });
         return { ok: true };
       }
       if (input2.type === "note") {
         const note = { at, text: redact(str(data.text ?? data.note)) };
         if (entry) (entry.notes ??= []).push(note);
         else (run.notes ??= []).push(note);
+        remember(run, { at, kind: "note", step: run.currentStep, text: note.text });
         return { ok: true };
       }
       if (!entry) throw new ToolError("no_active_step", "no stage is running in this run");
@@ -45412,6 +45266,10 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
         const command = data.command !== void 0 ? redact(str(data.command)) : waiting?.detail ?? "";
         entry.approvals.push({ command, waitSeconds });
       }
+      const asked = input2.type === "question" ? list(data.questions, data.question ?? data.text)[0] : "";
+      const answered = input2.type === "answer" ? list(data.answers, data.answer ?? data.text)[0] : "";
+      const text = input2.type === "question" ? redact(asked) : input2.type === "answer" ? redact(answered) : input2.type === "approval_wait" || input2.type === "approval_done" ? redact(str(data.command)) : "";
+      remember(run, { at, kind: input2.type, step: run.currentStep, ...text ? { text } : {} });
       return { ok: true };
     });
   };
@@ -45430,6 +45288,9 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       run.finishedAt = at;
       if (input2.summary !== void 0) run.summary = redact(input2.summary);
       if (input2.unfixed) run.unfixed = input2.unfixed.map(redact);
+      const endEntry = [...run.steps].reverse().find((s) => run.flowSnapshot?.steps?.[s.id]?.type === "end");
+      if (endEntry && run.summary) endEntry.summary = run.summary;
+      remember(run, { at, kind: "finish", status: input2.status, ...run.summary ? { text: run.summary } : {} });
     });
     return { ok: true, board_url: board?.url ?? null };
   };
@@ -45480,7 +45341,10 @@ for (const name of Object.keys(schemas)) {
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   });
 }
-var exit = () => process.exit(0);
+var exit = () => {
+  log("mcp", "disconnected");
+  process.exit(0);
+};
 process.stdin.on("end", exit);
 process.stdin.on("close", exit);
 await server.connect(new StdioServerTransport());

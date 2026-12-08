@@ -41,7 +41,10 @@ function main() {
     .filter((f) => !EXCLUDED.has(f));
   let failed = false;
   for (const f of files) {
-    const buf = readFileSync(path.join(root, f));
+    const abs = path.join(root, f);
+    // A rebuild can delete a hashed asset that is still in the index.
+    if (!existsSync(abs)) continue;
+    const buf = readFileSync(abs);
     if (buf.includes(0)) continue; // binary
     for (const hit of findPrivate(buf.toString('utf8'), extra)) {
       failed = true;

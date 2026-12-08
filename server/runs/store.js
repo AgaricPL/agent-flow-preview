@@ -118,7 +118,11 @@ export class RunStore {
       try { ts = Date.parse(JSON.parse(fs.readFileSync(f, 'utf8')).updatedAt); } catch { /* fall back */ }
       try {
         if (Number.isNaN(ts) || ts === undefined) ts = fs.statSync(f).mtimeMs;
-        if (ts < cutoff) { fs.unlinkSync(f); count++; }
+        if (ts < cutoff) {
+          fs.unlinkSync(f);
+          try { fs.unlinkSync(f.replace(/\.json$/, '.log')); } catch { /* no log beside this run */ }
+          count++;
+        }
       } catch { /* ignore */ }
     }
     return count;

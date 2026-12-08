@@ -15,14 +15,17 @@ test('default dev-loop flow is valid with no errors', () => {
   assert.deepEqual(errors, []);
 });
 
-test('default flow has disabled passthrough stages wired in', () => {
+test('default flow wires git stages and leaves them on', () => {
   const f = readYaml('skills/dev-loop/flow.yaml');
   assert.equal(f.steps.plan.next, 'git_prep');
   assert.equal(f.steps.git_prep.next, 'impl');
   assert.equal(f.steps.summary.next, 'commit');
   assert.equal(f.steps.commit.next, 'pull_request');
   assert.equal(f.steps.pull_request.next, 'done');
-  for (const k of ['git_prep', 'commit', 'pull_request']) assert.equal(f.steps[k].enabled, false);
+  for (const k of ['git_prep', 'commit', 'pull_request']) {
+    assert.notEqual(f.steps[k].enabled, false);
+    assert.equal(typeof f.steps[k].instructions, 'string');
+  }
   assert.equal(f.steps.impl.tier, 'inherit');
   assert.equal(f.steps.tests_ok.reset_attempts, true);
   const { warnings } = validateFlow(f);

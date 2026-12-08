@@ -30,9 +30,9 @@ function Attempt({ entry, now, showHeading }) {
       )}
       <dl className="dp-kv">
         <dt>Time</dt><dd>{fmtDuration(t.total)} <span className="muted">({fmtDuration(t.agent)} work / {fmtDuration(waiting(t))} waiting)</span></dd>
+        <dt>Model used</dt><dd>{entry.modelUsed ?? <span className="muted">not reported</span>}</dd>
         {entry.tier && <><dt>Tier</dt><dd>{entry.tier}</dd></>}
         <dt>Model configured</dt><dd>{entry.modelConfigured ?? '—'}</dd>
-        <dt>Model used</dt><dd>{entry.modelUsed ?? <span className="muted">not reported</span>}</dd>
         {entry.subagent && <><dt>Subagent</dt><dd><code>{entry.subagent}</code></dd></>}
       </dl>
 
@@ -109,6 +109,37 @@ function Attempt({ entry, now, showHeading }) {
   );
 }
 
+function RunRollup({ run }) {
+  const stages = (run.steps || []).filter((s) => run.flowSnapshot?.steps?.[s.id]?.type !== 'end');
+  return (
+    <>
+      <Section title="Summary" empty={!run.summary}>
+        <p className="dp-summary">{run.summary}</p>
+      </Section>
+      <Section title="Unfixed" empty={!run.unfixed?.length}>
+        <ul className="dp-list">
+          {(run.unfixed || []).map((text, i) => <li key={i}>{text}</li>)}
+        </ul>
+      </Section>
+      <Section title="Stages" empty={!stages.length}>
+        <ul className="dp-list">
+          {stages.map((s, i) => (
+            <li key={`${s.id}-${i}`}>
+              <span className={`status-icon s-${s.status}`}>{STATUS_ICON[s.status] ?? '○'}</span>
+              {' '}{s.title ?? s.id}
+              <span className="muted"> · {s.status}</span>
+              {s.summary && <div>{s.summary}</div>}
+              {s.files?.length > 0 && (
+                <div className="muted">{s.files.map((f) => `${f.change} ${f.path}`).join(', ')}</div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  );
+}
+
 export default function DetailPanel({ run, stepId, now, onClose }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -132,7 +163,8 @@ export default function DetailPanel({ run, stepId, now, onClose }) {
       <div className="dp-body">
         {def?.enabled === false && <p className="muted">This stage is disabled in the flow and is skipped.</p>}
         {entries.length === 0 && def?.enabled !== false && <p className="muted">Not reached yet.</p>}
-        {[...entries].reverse().map((e, i) => (
+        {def?.type === 'end' && entries.length > 0 && <RunRollup run={run} />}
+        {def?.type !== 'end' && [...entries].reverse().map((e, i) => (
           <Attempt key={entries.length - i} entry={e} now={now} showHeading={entries.length > 1} />
         ))}
         {deviations.length > 0 && (

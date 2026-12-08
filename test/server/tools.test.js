@@ -47,7 +47,9 @@ test('flow_start returns first directive, board url and creates run', async () =
   assert.equal(r.agents_reload_needed, true);
   assert.ok(Array.isArray(r.warnings));
   assert.equal(r.stages.length, 14);
-  assert.deepEqual(r.stages.find((s) => s.step === 'commit'), { step: 'commit', title: 'Commit', type: 'stage', enabled: false });
+  assert.deepEqual(r.stages.find((s) => s.step === 'commit'), { step: 'commit', title: 'Commit', type: 'stage', enabled: true });
+  assert.equal(r.open_board, undefined);
+  assert.equal(boardCalls[0].open, undefined);
   assert.deepEqual(r.stages.find((s) => s.step === 'tests_ok'), { step: 'tests_ok', title: 'Tests passed?', type: 'gate', enabled: true });
   // agents written into the temp tool dir
   assert.deepEqual(readdirSync(join(env.CLAUDE_CONFIG_DIR, 'agents')).sort(), ['agentflow-high.md', 'agentflow-low.md', 'agentflow-mid.md']);
@@ -72,6 +74,26 @@ test('flow_start returns first directive, board url and creates run', async () =
   assert.ok(run.flowSnapshot.steps.gather);
 });
 
+test('each transition is appended to the run log and redacted', async () => {
+  const { tools, tmpProj, env, runFile } = setup();
+  const r = await tools.flow_start({ title: 'Log me', project_dir: tmpProj });
+  await tools.flow_step({
+    run_id: r.run_id, step: 'gather', status: 'done',
+    summary: 'token=abc123 looked',
+  });
+  await tools.flow_event({ run_id: r.run_id, type: 'note', data: { text: 'kept' } });
+  const [project, id] = r.run_id.split('/');
+  const text = readFileSync(join(env.AGENTFLOW_HOME, 'runs', project, `${id}.log`), 'utf8');
+  assert.match(text, /start gather/);
+  assert.match(text, /step gather done → plan/);
+  assert.match(text, /token=\*\*\*/);
+  assert.doesNotMatch(text, /abc123/);
+  assert.match(text, /note plan {2}kept/);
+  const run = runFile(r.run_id);
+  assert.equal(run.journal.length, 3);
+  assert.equal(run.journal[1].next, 'plan');
+});
+
 test('second flow_start reports no reload when agents unchanged', async () => {
   const { tools, tmpProj } = setup();
   await tools.flow_start({ title: 'One', project_dir: tmpProj });
@@ -81,10 +103,12 @@ test('second flow_start reports no reload when agents unchanged', async () => {
 });
 
 test('cursor with inherit models stays on the session and warns', async () => {
-  const { tools, tmpProj, env } = setup();
+  const { tools, tmpProj, env, boardCalls } = setup();
   const r = await tools.flow_start({ title: 'X', project_dir: tmpProj, tool: 'cursor' });
   assert.equal(r.ok, true);
   assert.equal(r.agents_reload_needed, false);
+  assert.match(r.open_board, /IDE browser/);
+  assert.equal(typeof boardCalls[0].open, 'function');
   assert.ok(r.warnings.some((w) => w.message === 'cursor model tiers are inherit; stages run in the main session until tools.cursor.models is set in ~/.agentflow/settings.yaml'));
   assert.equal(existsSync(join(env.CLAUDE_CONFIG_DIR, 'agents')), false);
   assert.equal(existsSync(join(env.CURSOR_CONFIG_DIR, 'agents')), false);
@@ -145,6 +169,9 @@ test('full loop with one failure escalates and records timings', async () => {
   assert.equal(r.directive.subagent, 'agentflow-high');
   tick(20);
   r = await tools.flow_step({ run_id: id, step: 'plan', status: 'done', vars: { 'plan.needs_answers': false }, model_used: 'opus' });
+  assert.equal(r.directive.step, 'git_prep');
+  tick(1);
+  r = await tools.flow_step({ run_id: id, step: 'git_prep', status: 'done' });
   assert.equal(r.directive.step, 'impl');
   tick(30);
   r = await tools.flow_step({ run_id: id, step: 'impl', status: 'done', files: [{ path: 'src/a.js', change: 'modified' }] });
@@ -166,29 +193,29 @@ test('full loop with one failure escalates and records timings', async () => {
   assert.equal(r.stop, undefined);
 
   const run = runFile(id);
-  assert.deepEqual(run.steps.map((x) => x.id), ['gather', 'plan', 'impl', 'verify', 'fix', 'verify', 'review']);
-  assert.deepEqual(run.steps.map((x) => x.status), ['done', 'done', 'done', 'failed', 'done', 'done', 'running']);
-  assert.deepEqual(run.steps.map((x) => x.durationSeconds), [10, 20, 30, 5, 15, 4, undefined]);
+  assert.deepEqual(run.steps.map((x) => x.id), ['gather', 'plan', 'git_prep', 'impl', 'verify', 'fix', 'verify', 'review']);
+  assert.deepEqual(run.steps.map((x) => x.status), ['done', 'done', 'done', 'done', 'failed', 'done', 'done', 'running']);
+  assert.deepEqual(run.steps.map((x) => x.durationSeconds), [10, 20, 1, 30, 5, 15, 4, undefined]);
   assert.equal(run.steps[1].modelConfigured, 'opus');
   assert.equal(run.steps[1].modelUsed, 'opus');
-  assert.equal(run.steps[4].modelConfigured, 'sonnet');
-  assert.equal(run.steps[4].tier, 'mid');
-  assert.equal(run.steps[3].modelConfigured, 'haiku');
-  assert.deepEqual(run.steps[2].files, [{ path: 'src/a.js', change: 'modified' }]);
-  assert.equal(run.steps[3].gateDecisions.length, 2);
+  assert.equal(run.steps[5].modelConfigured, 'sonnet');
+  assert.equal(run.steps[5].tier, 'mid');
+  assert.equal(run.steps[4].modelConfigured, 'haiku');
+  assert.deepEqual(run.steps[3].files, [{ path: 'src/a.js', change: 'modified' }]);
+  assert.equal(run.steps[4].gateDecisions.length, 2);
   assert.equal(run.currentStep, 'review');
 
   const st = await tools.flow_status({ run_id: id });
   assert.equal(st.ok, true);
   assert.equal(st.current, 'review');
   assert.deepEqual(st.steps[0], { step: 'gather', status: 'done', attempt: 1, totals: { agent: 10, waiting_answer: 0, waiting_approval: 0, total: 10 } });
-  assert.equal(st.steps.length, 7);
+  assert.equal(st.steps.length, 8);
 });
 
 test('two failures end the flow with a stop notice', async () => {
   const { tools, tmpProj, runFile } = setup();
   const { run_id: id } = await tools.flow_start({ title: 'Stop', project_dir: tmpProj });
-  for (const step of ['gather', 'plan', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
+  for (const step of ['gather', 'plan', 'git_prep', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
   await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
   await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
   await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
@@ -206,16 +233,23 @@ test('two failures end the flow with a stop notice', async () => {
   assert.equal(runFile(id).status, 'failed');
 });
 
-test('normal end returns end directive without stop', async () => {
-  const { tools, tmpProj } = setup();
+test('normal end returns end directive without stop and keeps the summary on Done', async () => {
+  const { tools, tmpProj, runFile } = setup();
   const { run_id: id } = await tools.flow_start({ title: 'Done', project_dir: tmpProj });
-  for (const step of ['gather', 'plan', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
+  for (const step of ['gather', 'plan', 'git_prep', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
   await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
   await tools.flow_step({ run_id: id, step: 'review', status: 'done' });
-  const r = await tools.flow_step({ run_id: id, step: 'summary', status: 'done' });
+  await tools.flow_step({ run_id: id, step: 'summary', status: 'done' });
+  await tools.flow_step({ run_id: id, step: 'commit', status: 'done' });
+  const r = await tools.flow_step({ run_id: id, step: 'pull_request', status: 'done' });
   assert.equal(r.directive.kind, 'end');
   assert.equal(r.directive.step, 'done');
   assert.equal(r.stop, undefined);
+  await tools.flow_finish({ run_id: id, status: 'done', summary: 'shipped', unfixed: ['token'] });
+  const run = runFile(id);
+  assert.equal(run.summary, 'shipped');
+  assert.deepEqual(run.unfixed, ['token']);
+  assert.equal(run.steps.find((s) => s.id === 'done').summary, 'shipped');
 });
 
 test('deviation is recorded but accepted', async () => {
@@ -294,10 +328,11 @@ test('tier whose file is user-owned is not routed to a subagent', async () => {
   assert.equal(r.directive.subagent, null);
   assert.equal(runFile(s.run_id).steps[1].modelConfigured, 'session');
   await tools.flow_step({ run_id: s.run_id, step: 'plan', status: 'done' });
+  await tools.flow_step({ run_id: s.run_id, step: 'git_prep', status: 'done' });
   r = await tools.flow_step({ run_id: s.run_id, step: 'impl', status: 'done' });
   assert.equal(r.directive.step, 'verify');
   assert.equal(r.directive.subagent, 'agentflow-low');
-  assert.equal(runFile(s.run_id).steps[3].modelConfigured, 'haiku');
+  assert.equal(runFile(s.run_id).steps.find((step) => step.id === 'verify').modelConfigured, 'haiku');
 });
 
 test('flow_start prunes runs older than retention_days', async () => {

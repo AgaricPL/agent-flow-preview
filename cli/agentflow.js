@@ -7,16 +7,20 @@ import { agentflowHome, toolDirs, findPluginRoot } from '../server/paths.js';
 import { loadConfig } from '../server/config/load.js';
 import { generateAgents } from '../server/agents/generate.js';
 import { AGENT_TOOLS } from '../server/hosts.js';
-import { ensureBoard } from '../server/board/ensure.js';
+import { ensureDetachedBoard } from '../server/board/detach.js';
+import { serveCommand } from '../server/board/serve.js';
 import { openBrowser } from '../server/board/open.js';
+import { updatePlugin } from './update.js';
 
 const PLUGIN_ROOT = findPluginRoot(import.meta.url);
 const RANGE = 10;
 const USAGE = `Usage: agentflow <command>
 
 Commands:
-  open            Start (or reuse) the live board and open it in the browser
-  doctor [--fix]  Check the environment; --fix regenerates Claude Code and Cursor agent files`;
+  open              Start (or reuse) the live board and open it in the browser
+  serve             Run the board until its page is closed
+  doctor [--fix]    Check the environment; --fix regenerates Claude Code and Cursor agent files
+  update, upgrade   git pull the checkout, then refresh the Cursor plugin and skill`;
 
 function probeBoard(port, timeoutMs = 800) {
   return new Promise((resolve) => {
@@ -94,6 +98,8 @@ export function formatDoctor(r) {
     ['agentflow home', r.agentflowHome],
     ...Object.entries(r.toolDirs).map(([n, t]) => [n, `${t.path} (${t.exists ? 'found' : 'missing'}; agents/ ${t.agentsDirExists ? 'present' : 'absent'})`]),
     ['board', r.board.url ?? 'not running'],
+    ['flow config', 'skills/dev-loop/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/dev-loop.yaml'],
+    ['run logs', '~/.agentflow/runs/<project>/<run-id>.log'],
     ['config warnings', r.configWarnings.length ? String(r.configWarnings.length) : 'none'],
   ];
   const w = Math.max(...rows.map(([k]) => k.length));
@@ -111,25 +117,17 @@ async function openCommand(env, io) {
   const cfg = load(PLUGIN_ROOT, env);
   const home = agentflowHome(env);
   const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8'));
-  // The board's own open step skips when clients are connected; `open` always opens, so do it here.
-  const board = await ensureBoard({
+  const board = await ensureDetachedBoard({
     basePort: basePortOf(cfg.settings),
     range: RANGE,
-    runsDir: path.join(home, 'runs'),
-    webDir: path.join(PLUGIN_ROOT, 'dist', 'web'),
     home,
+    pluginRoot: PLUGIN_ROOT,
+    env,
     version: pkg.version,
-    open: () => {},
+    open: env.AGENTFLOW_NO_OPEN === '1' ? () => {} : openBrowser,
   });
   io.log(`AgentFlow board: ${board.url}`);
-  if (env.AGENTFLOW_NO_OPEN !== '1') openBrowser(board.url);
-  if (!board.owner) return 0;
-  io.log('Serving the board. Press Ctrl+C to stop.');
-  await new Promise((resolve) => {
-    const stop = async () => { await board.close(); resolve(); };
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
-  });
+  io.log('The board stays up until the page is closed.');
   return 0;
 }
 
@@ -141,6 +139,8 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
       return 0;
     }
     if (cmd === 'open') return await openCommand(env, io);
+    if (cmd === 'serve') return await serveCommand({ env, pluginRoot: PLUGIN_ROOT, io });
+    if (cmd === 'update' || cmd === 'upgrade') return await updatePlugin({ env, pluginRoot: PLUGIN_ROOT, io });
   } catch (e) {
     io.log(`agentflow: ${e.message}`);
     return 1;
