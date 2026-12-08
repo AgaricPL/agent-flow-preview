@@ -22,9 +22,10 @@ async function spawnMcpClient(entry, { settings, base = root } = {}) {
     args: [join(base, entry)],
     cwd: base,
     env: {
-      PATH: process.env.PATH ?? '',
+      ...process.env,
       AGENTFLOW_HOME: join(tmp, 'home'),
       CLAUDE_CONFIG_DIR: join(tmp, 'claude'),
+      CURSOR_CONFIG_DIR: join(tmp, 'cursor'),
       AGENTFLOW_NO_OPEN: '1',
     },
     stderr: 'pipe',
@@ -95,6 +96,10 @@ for (const [label, entry, makeBase] of variants) {
       const page = await fetch(`${body.board_url}/`).then((x) => x.text());
       assert.doesNotMatch(page, /board not built/);
     } finally {
+      try {
+        const state = JSON.parse(readFileSync(join(c.tmp, 'home', 'server.json'), 'utf8'));
+        process.kill(state.pid);
+      } catch { /* the board already exited */ }
       await c.close();
     }
   });

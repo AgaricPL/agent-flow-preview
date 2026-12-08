@@ -114,17 +114,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path9) {
-      const ctrl = callVisitor(key, node, visitor, path9);
+    function visit_(key, node, visitor, path12) {
+      const ctrl = callVisitor(key, node, visitor, path12);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path9, ctrl);
-        return visit_(key, ctrl, visitor, path9);
+        replaceNode(key, path12, ctrl);
+        return visit_(key, ctrl, visitor, path12);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path9 = Object.freeze(path9.concat(node));
+          path12 = Object.freeze(path12.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path9);
+            const ci = visit_(i, node.items[i], visitor, path12);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -135,13 +135,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path9 = Object.freeze(path9.concat(node));
-          const ck = visit_("key", node.key, visitor, path9);
+          path12 = Object.freeze(path12.concat(node));
+          const ck = visit_("key", node.key, visitor, path12);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path9);
+          const cv = visit_("value", node.value, visitor, path12);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -162,17 +162,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path9) {
-      const ctrl = await callVisitor(key, node, visitor, path9);
+    async function visitAsync_(key, node, visitor, path12) {
+      const ctrl = await callVisitor(key, node, visitor, path12);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path9, ctrl);
-        return visitAsync_(key, ctrl, visitor, path9);
+        replaceNode(key, path12, ctrl);
+        return visitAsync_(key, ctrl, visitor, path12);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path9 = Object.freeze(path9.concat(node));
+          path12 = Object.freeze(path12.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path9);
+            const ci = await visitAsync_(i, node.items[i], visitor, path12);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -183,13 +183,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path9 = Object.freeze(path9.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path9);
+          path12 = Object.freeze(path12.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path12);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path9);
+          const cv = await visitAsync_("value", node.value, visitor, path12);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -216,23 +216,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path9) {
+    function callVisitor(key, node, visitor, path12) {
       if (typeof visitor === "function")
-        return visitor(key, node, path9);
+        return visitor(key, node, path12);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path9);
+        return visitor.Map?.(key, node, path12);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path9);
+        return visitor.Seq?.(key, node, path12);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path9);
+        return visitor.Pair?.(key, node, path12);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path9);
+        return visitor.Scalar?.(key, node, path12);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path9);
+        return visitor.Alias?.(key, node, path12);
       return void 0;
     }
-    function replaceNode(key, path9, node) {
-      const parent = path9[path9.length - 1];
+    function replaceNode(key, path12, node) {
+      const parent = path12[path12.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -844,10 +844,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path9, value) {
+    function collectionFromPath(schema, path12, value) {
       let v = value;
-      for (let i = path9.length - 1; i >= 0; --i) {
-        const k = path9[i];
+      for (let i = path12.length - 1; i >= 0; --i) {
+        const k = path12[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -866,7 +866,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path9) => path9 == null || typeof path9 === "object" && !!path9[Symbol.iterator]().next().done;
+    var isEmptyPath = (path12) => path12 == null || typeof path12 === "object" && !!path12[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -896,11 +896,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path9, value) {
-        if (isEmptyPath(path9))
+      addIn(path12, value) {
+        if (isEmptyPath(path12))
           this.add(value);
         else {
-          const [key, ...rest] = path9;
+          const [key, ...rest] = path12;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -914,8 +914,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path9) {
-        const [key, ...rest] = path9;
+      deleteIn(path12) {
+        const [key, ...rest] = path12;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -929,8 +929,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path9, keepScalar) {
-        const [key, ...rest] = path9;
+      getIn(path12, keepScalar) {
+        const [key, ...rest] = path12;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -948,8 +948,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path9) {
-        const [key, ...rest] = path9;
+      hasIn(path12) {
+        const [key, ...rest] = path12;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -959,8 +959,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path9, value) {
-        const [key, ...rest] = path9;
+      setIn(path12, value) {
+        const [key, ...rest] = path12;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3475,9 +3475,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path9, value) {
+      addIn(path12, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path9, value);
+          this.contents.addIn(path12, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3552,14 +3552,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path9) {
-        if (Collection.isEmptyPath(path9)) {
+      deleteIn(path12) {
+        if (Collection.isEmptyPath(path12)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path9) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path12) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3574,10 +3574,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path9, keepScalar) {
-        if (Collection.isEmptyPath(path9))
+      getIn(path12, keepScalar) {
+        if (Collection.isEmptyPath(path12))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path9, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path12, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3588,10 +3588,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path9) {
-        if (Collection.isEmptyPath(path9))
+      hasIn(path12) {
+        if (Collection.isEmptyPath(path12))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path9) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path12) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3608,13 +3608,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path9, value) {
-        if (Collection.isEmptyPath(path9)) {
+      setIn(path12, value) {
+        if (Collection.isEmptyPath(path12)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path9), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path12), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path9, value);
+          this.contents.setIn(path12, value);
         }
       }
       /**
@@ -5575,9 +5575,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path9) => {
+    visit.itemAtPath = (cst, path12) => {
       let item = cst;
-      for (const [field, index] of path9) {
+      for (const [field, index] of path12) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5586,23 +5586,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path9) => {
-      const parent = visit.itemAtPath(cst, path9.slice(0, -1));
-      const field = path9[path9.length - 1][0];
+    visit.parentCollection = (cst, path12) => {
+      const parent = visit.itemAtPath(cst, path12.slice(0, -1));
+      const field = path12[path12.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path9, item, visitor) {
-      let ctrl = visitor(item, path9);
+    function _visit(path12, item, visitor) {
+      let ctrl = visitor(item, path12);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path9.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path12.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5613,10 +5613,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path9);
+            ctrl = ctrl(item, path12);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path9) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path12) : ctrl;
     }
     exports.visit = visit;
   }
@@ -6918,14 +6918,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs10 = this.flowScalar(this.type);
+              const fs14 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs10, sep: [] });
+                map.items.push({ start, key: fs14, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs10);
+                this.stack.push(fs14);
               } else {
-                Object.assign(it, { key: fs10, sep: [] });
+                Object.assign(it, { key: fs14, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7053,13 +7053,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs10 = this.flowScalar(this.type);
+              const fs14 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs10, sep: [] });
+                fc.items.push({ start: [], key: fs14, sep: [] });
               else if (it.sep)
-                this.stack.push(fs10);
+                this.stack.push(fs14);
               else
-                Object.assign(it, { key: fs10, sep: [] });
+                Object.assign(it, { key: fs14, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -10596,8 +10596,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path9) {
-      let input = path9;
+    function removeDotSegments(path12) {
+      let input = path12;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -10671,11 +10671,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path9) {
-      if (path9 === "" || path9[0] === "/") {
-        return removeDotSegments(path9);
+    function removeDotSegmentsRelative(path12) {
+      if (path12 === "" || path12[0] === "/") {
+        return removeDotSegments(path12);
       }
-      const segments = path9.split("/");
+      const segments = path12.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -11038,8 +11038,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
+        const path12 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path12 && path12 !== "/" ? path12 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -14273,10 +14273,10 @@ var require_ajv = __commonJS({
 });
 
 // cli/agentflow.js
-import fs9 from "node:fs";
+import fs13 from "node:fs";
 import http3 from "node:http";
-import path8 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import path11 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // server/paths.js
 import os from "node:os";
@@ -14726,10 +14726,13 @@ function generateAgents({ tool, agentsDir, models }) {
   return { written, unchanged, skipped, removed, firstTime };
 }
 
+// server/board/detach.js
+import fs8 from "node:fs";
+import { spawn as spawn2 } from "node:child_process";
+import path7 from "node:path";
+
 // server/board/ensure.js
 import http2 from "node:http";
-import fs8 from "node:fs";
-import path7 from "node:path";
 
 // server/board/http.js
 import http from "node:http";
@@ -14870,6 +14873,10 @@ var RunStore = class {
         if (Number.isNaN(ts) || ts === void 0) ts = fs6.statSync(f).mtimeMs;
         if (ts < cutoff) {
           fs6.unlinkSync(f);
+          try {
+            fs6.unlinkSync(f.replace(/\.json$/, ".log"));
+          } catch {
+          }
           count++;
         }
       } catch {
@@ -15116,7 +15123,7 @@ function openBrowser(url) {
 }
 
 // server/board/ensure.js
-function probe(port, timeoutMs = 800) {
+function probeBoard(port, timeoutMs = 800) {
   return new Promise((resolve) => {
     let done = false;
     const fin = (v) => {
@@ -15148,70 +15155,341 @@ function probe(port, timeoutMs = 800) {
     req.on("error", (e) => fin({ kind: e.code === "ECONNREFUSED" ? "refused" : "other" }));
   });
 }
-function writeServerJson(home, data) {
-  try {
-    fs8.mkdirSync(home, { recursive: true });
-    writeFileAtomic(path7.join(home, "server.json"), JSON.stringify(data));
-  } catch {
-  }
+
+// server/board/detach.js
+var CLOSE_GRACE_MS = 15e3;
+var START_GRACE_MS = 30 * 6e4;
+function boardShouldExit({
+  everConnected,
+  clients,
+  quietMs,
+  neverConnectedMs,
+  closeGraceMs = CLOSE_GRACE_MS,
+  startGraceMs = START_GRACE_MS
+}) {
+  if (everConnected) return clients === 0 && quietMs >= closeGraceMs;
+  return neverConnectedMs >= startGraceMs;
 }
-async function ensureBoard({ basePort = 8787, range = 10, runsDir, webDir, home, version, open = openBrowser, openDelayMs = 1500 }) {
-  let result = null;
-  let server = null;
-  for (let port = basePort; port < basePort + range && !result; port++) {
-    const p = await probe(port);
-    if (p.kind === "agentflow") {
-      result = { port, owner: false, clients: p.clients };
-    } else if (p.kind === "refused") {
-      try {
-        server = await startBoardServer({ port, runsDir, webDir, version });
-        result = { port: server.port, owner: true };
-        if (home) writeServerJson(home, { port: server.port, pid: process.pid, version });
-      } catch (e) {
-        if (e.code === "EADDRINUSE" || e.code === "EACCES") {
-          for (let i = 0; i < 10 && !result; i++) {
-            const q = await probe(port);
-            if (q.kind === "agentflow") result = { port, owner: false, clients: q.clients };
-            else if (i < 9) await new Promise((r) => setTimeout(r, 100));
-          }
-        }
-      }
-    }
+function spawnDetached(execPath, args, env) {
+  const child = spawn2(execPath, args, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env
+  });
+  child.on("error", () => {
+  });
+  child.unref();
+  return child;
+}
+async function findBoard(basePort, range, probe) {
+  for (let port = basePort; port < basePort + range; port++) {
+    const hit = await probe(port);
+    if (hit?.kind === "agentflow") return `http://127.0.0.1:${port}`;
   }
-  if (!result) {
-    const e = new Error(`no free port in ${basePort}-${basePort + range - 1}`);
-    e.code = "no_port";
-    throw e;
-  }
-  const url = `http://127.0.0.1:${result.port}`;
-  const enabled = process.env.AGENTFLOW_NO_OPEN !== "1";
-  let timer = null;
-  if (enabled) {
-    timer = setTimeout(async () => {
-      let clients = result.clients ?? 0;
-      if (result.owner) clients = server.clientCount();
-      else {
-        const h = await probe(result.port);
-        clients = h.kind === "agentflow" ? h.clients : 1;
-      }
-      if (clients === 0) {
+  return null;
+}
+async function ensureDetachedBoard({
+  basePort = 8787,
+  range = 10,
+  home,
+  pluginRoot,
+  env = process.env,
+  open = openBrowser,
+  spawn: spawnImpl = spawnDetached,
+  execPath = process.execPath,
+  probe = probeBoard,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  waitMs = 1e4
+} = {}) {
+  const existing = await findBoard(basePort, range, probe);
+  if (existing) return { url: existing, owner: false, opened: false, async close() {
+  } };
+  const sourceCli = path7.join(pluginRoot, "cli", "agentflow.js");
+  const script = fs8.existsSync(sourceCli) ? sourceCli : path7.join(pluginRoot, "dist", "cli", "agentflow.js");
+  const childEnv = { ...env };
+  if (home) childEnv.AGENTFLOW_HOME = home;
+  spawnImpl(execPath, [script, "serve"], childEnv);
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    const url = await findBoard(basePort, range, probe);
+    if (url) {
+      if (env.AGENTFLOW_NO_OPEN !== "1") {
         try {
           open(url);
         } catch {
         }
       }
-    }, openDelayMs);
-    timer.unref?.();
-  }
-  return {
-    url,
-    owner: result.owner,
-    opened: enabled,
-    async close() {
-      clearTimeout(timer);
-      if (server) await server.close();
+      return { url, owner: false, opened: true, async close() {
+      } };
     }
-  };
+    await sleep(100);
+  }
+  const e = new Error("board did not start");
+  e.code = "no_port";
+  throw e;
+}
+
+// server/board/serve.js
+import fs9 from "node:fs";
+import path8 from "node:path";
+function trace(home, text) {
+  try {
+    fs9.mkdirSync(home, { recursive: true });
+    fs9.appendFileSync(path8.join(home, "server.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${text}
+`);
+  } catch {
+  }
+}
+function writeState(home, data) {
+  try {
+    fs9.mkdirSync(home, { recursive: true });
+    writeFileAtomic(path8.join(home, "server.json"), JSON.stringify(data));
+  } catch {
+  }
+}
+function clearState(home, pid) {
+  try {
+    const file = path8.join(home, "server.json");
+    const cur = JSON.parse(fs9.readFileSync(file, "utf8"));
+    if (cur.pid === pid) fs9.unlinkSync(file);
+  } catch {
+  }
+}
+async function serveLoop(board, opts = {}) {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const closeGraceMs = opts.closeGraceMs ?? CLOSE_GRACE_MS;
+  const startGraceMs = opts.startGraceMs ?? START_GRACE_MS;
+  const started = now();
+  let ever = false;
+  let quietSince = null;
+  for (; ; ) {
+    const clients = board.clientCount();
+    const t = now();
+    if (clients > 0) {
+      ever = true;
+      quietSince = null;
+    } else if (ever) {
+      quietSince ??= t;
+    }
+    if (boardShouldExit({
+      everConnected: ever,
+      clients,
+      quietMs: quietSince == null ? 0 : t - quietSince,
+      neverConnectedMs: t - started,
+      closeGraceMs,
+      startGraceMs
+    })) {
+      await board.close();
+      return;
+    }
+    await sleep(opts.tickMs ?? 500);
+  }
+}
+async function claimPort({ base, range, probe, start, runsDir, webDir, version }) {
+  for (let port = base; port < base + range; port++) {
+    const hit = await probe(port);
+    if (hit?.kind === "agentflow") return { existing: port };
+  }
+  for (let port = base; port < base + range; port++) {
+    const hit = await probe(port);
+    if (hit?.kind !== "refused") continue;
+    try {
+      const board = await start({ port, runsDir, webDir, version });
+      return { board };
+    } catch (e2) {
+      if (e2?.code === "EADDRINUSE") continue;
+      throw e2;
+    }
+  }
+  const e = new Error("no free port for the board");
+  e.code = "no_port";
+  throw e;
+}
+async function serveCommand({
+  env = process.env,
+  pluginRoot,
+  io = { log() {
+  } },
+  port,
+  range = 10,
+  probe = probeBoard,
+  start = startBoardServer,
+  now,
+  sleep,
+  tickMs,
+  version
+} = {}) {
+  const home = agentflowHome(env);
+  let listenPort = port;
+  if (!listenPort) {
+    const cfg = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "dev-loop", tool: "claude-code", env });
+    listenPort = Number(cfg.settings?.options?.port) || 8787;
+  }
+  let pkgVersion = version;
+  if (!pkgVersion) {
+    try {
+      pkgVersion = JSON.parse(fs9.readFileSync(path8.join(pluginRoot, "package.json"), "utf8")).version;
+    } catch {
+      pkgVersion = "0.0.0";
+    }
+  }
+  const claimed = await claimPort({
+    base: listenPort,
+    range,
+    probe,
+    start,
+    runsDir: path8.join(home, "runs"),
+    webDir: path8.join(pluginRoot, "dist", "web"),
+    version: pkgVersion
+  });
+  if (claimed.existing) {
+    io.log(`AgentFlow board: http://127.0.0.1:${claimed.existing}`);
+    return 0;
+  }
+  const board = claimed.board;
+  writeState(home, { port: board.port, pid: process.pid, version: pkgVersion });
+  trace(home, `serve start pid=${process.pid} port=${board.port}`);
+  io.log(`AgentFlow board: http://127.0.0.1:${board.port}`);
+  await serveLoop(board, { now, sleep, tickMs });
+  clearState(home, process.pid);
+  trace(home, `serve exit pid=${process.pid} port=${board.port}`);
+  return 0;
+}
+
+// cli/update.js
+import { spawn as spawn3 } from "node:child_process";
+import fs12 from "node:fs";
+
+// scripts/sync-cursor-local.js
+import fs11 from "node:fs";
+import os2 from "node:os";
+import path10 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// cli/source.js
+import fs10 from "node:fs";
+import path9 from "node:path";
+function readSourceRepo(env = process.env) {
+  try {
+    const file = path9.join(agentflowHome(env), "source.json");
+    const repo = JSON.parse(fs10.readFileSync(file, "utf8")).repo;
+    return typeof repo === "string" && repo ? repo : null;
+  } catch {
+    return null;
+  }
+}
+function resolveSource(pluginRoot, env = process.env, exists = fs10.existsSync) {
+  const git = (dir) => Boolean(dir) && exists(path9.join(dir, ".git"));
+  if (git(pluginRoot)) return pluginRoot;
+  const recorded = readSourceRepo(env);
+  if (git(recorded)) return recorded;
+  return null;
+}
+function writeSourcePointer({ repoRoot, env = process.env, home = agentflowHome(env) }) {
+  fs10.mkdirSync(home, { recursive: true });
+  let version = null;
+  try {
+    version = JSON.parse(fs10.readFileSync(path9.join(repoRoot, "package.json"), "utf8")).version ?? null;
+  } catch {
+  }
+  const file = path9.join(home, "source.json");
+  fs10.writeFileSync(file, `${JSON.stringify({ repo: repoRoot, version, syncedAt: (/* @__PURE__ */ new Date()).toISOString() })}
+`);
+  return file;
+}
+function cursorPluginDest(env = process.env) {
+  return path9.join(toolDirs(env).cursor, "plugins", "local", "agent-flow-preview");
+}
+
+// scripts/sync-cursor-local.js
+var COPY_PATHS = [
+  "package.json",
+  "LICENSE",
+  "NOTICE",
+  "README.md",
+  "plugin.json",
+  "mcp.json",
+  ".mcp.json",
+  ".claude-plugin",
+  ".cursor-plugin",
+  "skills",
+  "defaults",
+  "schemas",
+  "dist"
+];
+function syncCursorLocal({ repoRoot, dest }) {
+  fs11.rmSync(dest, { recursive: true, force: true });
+  fs11.mkdirSync(dest, { recursive: true });
+  const copied = [];
+  for (const rel of COPY_PATHS) {
+    const from = path10.join(repoRoot, rel);
+    if (!fs11.existsSync(from)) continue;
+    fs11.cpSync(from, path10.join(dest, rel), { recursive: true });
+    copied.push(rel);
+  }
+  return { dest, copied };
+}
+if (process.argv[1] && path10.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
+  const repoRoot = path10.resolve(path10.dirname(fileURLToPath2(import.meta.url)), "..");
+  const base = process.env.CURSOR_CONFIG_DIR || path10.join(os2.homedir(), ".cursor");
+  const dest = path10.join(base, "plugins", "local", "agent-flow-preview");
+  const result = syncCursorLocal({ repoRoot, dest });
+  writeSourcePointer({ repoRoot });
+  console.log(result.dest);
+}
+
+// cli/update.js
+function runGit(repo, args) {
+  return new Promise((resolve) => {
+    const child = spawn3("git", args, { cwd: repo, windowsHide: true });
+    let out = "";
+    const take = (d) => {
+      out += d;
+    };
+    child.stdout?.on("data", take);
+    child.stderr?.on("data", take);
+    child.on("error", (e) => resolve({ code: 1, out: e.message }));
+    child.on("close", (code) => resolve({ code: code ?? 1, out }));
+  });
+}
+function gitDirty(repo) {
+  return runGit(repo, ["status", "--porcelain"]).then((r) => r.code !== 0 || r.out.trim().length > 0);
+}
+function gitPull(repo) {
+  return runGit(repo, ["pull", "--ff-only"]);
+}
+async function updatePlugin({
+  env = process.env,
+  pluginRoot,
+  io,
+  dirty = gitDirty,
+  pull = gitPull,
+  sync = syncCursorLocal,
+  exists = fs12.existsSync
+} = {}) {
+  const source = resolveSource(pluginRoot, env, exists);
+  if (!source) {
+    io.log("agentflow: no git checkout found. From the clone run: npm run sync:cursor");
+    return 1;
+  }
+  if (await dirty(source)) {
+    io.log(`agentflow: ${source} has uncommitted changes. Commit or stash them, then run agentflow update again.`);
+    return 1;
+  }
+  const pulled = await pull(source);
+  if (!pulled || pulled.code !== 0) {
+    io.log((pulled?.out || "").trim() || "agentflow: git pull --ff-only failed");
+    return 1;
+  }
+  const dest = cursorPluginDest(env);
+  sync({ repoRoot: source, dest });
+  writeSourcePointer({ repoRoot: source, env });
+  io.log(`Updated ${dest}`);
+  io.log("Reload the Cursor window so the MCP server and the skill load the new files.");
+  io.log("Claude Code uses the marketplace: /plugin marketplace update");
+  return 0;
 }
 
 // cli/agentflow.js
@@ -15220,9 +15498,11 @@ var RANGE = 10;
 var USAGE = `Usage: agentflow <command>
 
 Commands:
-  open            Start (or reuse) the live board and open it in the browser
-  doctor [--fix]  Check the environment; --fix regenerates Claude Code and Cursor agent files`;
-function probeBoard(port, timeoutMs = 800) {
+  open              Start (or reuse) the live board and open it in the browser
+  serve             Run the board until its page is closed
+  doctor [--fix]    Check the environment; --fix regenerates Claude Code and Cursor agent files
+  update, upgrade   git pull the checkout, then refresh the Cursor plugin and skill`;
+function probeBoard2(port, timeoutMs = 800) {
   return new Promise((resolve) => {
     let done = false;
     const fin = (v) => {
@@ -15258,7 +15538,7 @@ function basePortOf(settings) {
 }
 function isDir(p) {
   try {
-    return fs9.statSync(p).isDirectory();
+    return fs13.statSync(p).isDirectory();
   } catch {
     return false;
   }
@@ -15270,7 +15550,7 @@ async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false
   const dirs = toolDirs(env);
   const tools = {};
   for (const [name, p] of Object.entries(dirs)) {
-    const agentsDir = path8.join(p, "agents");
+    const agentsDir = path11.join(p, "agents");
     const exists = isDir(p);
     tools[name] = { path: p, exists, agentsDir, agentsDirExists: exists && isDir(agentsDir) };
   }
@@ -15285,7 +15565,7 @@ async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false
   const start = basePort ?? basePortOf(cfg?.settings);
   let url = null;
   for (let port = start; port < start + RANGE && !url; port++) {
-    if (await probeBoard(port)) url = `http://127.0.0.1:${port}`;
+    if (await probeBoard2(port)) url = `http://127.0.0.1:${port}`;
   }
   const result = { node: process.version, agentflowHome: agentflowHome(env), toolDirs: tools, board: { url }, configWarnings };
   if (fix && cfg) {
@@ -15311,6 +15591,8 @@ function formatDoctor(r) {
     ["agentflow home", r.agentflowHome],
     ...Object.entries(r.toolDirs).map(([n, t]) => [n, `${t.path} (${t.exists ? "found" : "missing"}; agents/ ${t.agentsDirExists ? "present" : "absent"})`]),
     ["board", r.board.url ?? "not running"],
+    ["flow config", "skills/dev-loop/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/dev-loop.yaml"],
+    ["run logs", "~/.agentflow/runs/<project>/<run-id>.log"],
     ["config warnings", r.configWarnings.length ? String(r.configWarnings.length) : "none"]
   ];
   const w = Math.max(...rows.map(([k]) => k.length));
@@ -15326,29 +15608,19 @@ function formatDoctor(r) {
 async function openCommand(env, io) {
   const cfg = load(PLUGIN_ROOT, env);
   const home = agentflowHome(env);
-  const pkg = JSON.parse(fs9.readFileSync(path8.join(PLUGIN_ROOT, "package.json"), "utf8"));
-  const board = await ensureBoard({
+  const pkg = JSON.parse(fs13.readFileSync(path11.join(PLUGIN_ROOT, "package.json"), "utf8"));
+  const board = await ensureDetachedBoard({
     basePort: basePortOf(cfg.settings),
     range: RANGE,
-    runsDir: path8.join(home, "runs"),
-    webDir: path8.join(PLUGIN_ROOT, "dist", "web"),
     home,
+    pluginRoot: PLUGIN_ROOT,
+    env,
     version: pkg.version,
-    open: () => {
-    }
+    open: env.AGENTFLOW_NO_OPEN === "1" ? () => {
+    } : openBrowser
   });
   io.log(`AgentFlow board: ${board.url}`);
-  if (env.AGENTFLOW_NO_OPEN !== "1") openBrowser(board.url);
-  if (!board.owner) return 0;
-  io.log("Serving the board. Press Ctrl+C to stop.");
-  await new Promise((resolve) => {
-    const stop = async () => {
-      await board.close();
-      resolve();
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-  });
+  io.log("The board stays up until the page is closed.");
   return 0;
 }
 async function main(argv = process.argv.slice(2), env = process.env, io = { log: console.log }) {
@@ -15359,6 +15631,8 @@ async function main(argv = process.argv.slice(2), env = process.env, io = { log:
       return 0;
     }
     if (cmd === "open") return await openCommand(env, io);
+    if (cmd === "serve") return await serveCommand({ env, pluginRoot: PLUGIN_ROOT, io });
+    if (cmd === "update" || cmd === "upgrade") return await updatePlugin({ env, pluginRoot: PLUGIN_ROOT, io });
   } catch (e) {
     io.log(`agentflow: ${e.message}`);
     return 1;
@@ -15366,7 +15640,7 @@ async function main(argv = process.argv.slice(2), env = process.env, io = { log:
   io.log(USAGE);
   return 1;
 }
-if (process.argv[1] && fs9.realpathSync(process.argv[1]) === fileURLToPath2(import.meta.url)) {
+if (process.argv[1] && fs13.realpathSync(process.argv[1]) === fileURLToPath3(import.meta.url)) {
   main().then((code) => {
     process.exitCode = code;
   });

@@ -148,6 +148,7 @@ export function toGraph(run, { now, hideDisabled = false } = {}) {
       active: running && run.currentStep === id,
     };
     if (type === 'gate') data.decision = lastDecision.get(id) ?? null;
+    if (type === 'end' && data.status !== 'pending') data.summary = run.summary || latest?.summary || null;
     return { id, type, position: { x: 0, y: 0 }, data };
   });
 

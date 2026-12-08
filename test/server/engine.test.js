@@ -26,13 +26,19 @@ function walk(f, script) {
 const pass = { vars: { 'tests.result': 'pass' } };
 const fail = { status: 'failed', vars: { 'tests.result': 'fail' } };
 const advanceTo = (step) => {
-  const script = { gather: [], plan: [{}], impl: [{}, {}], verify: [{}, {}, {}], review: [{}, {}, {}, pass] }[step];
+  const script = {
+    gather: [],
+    plan: [{}],
+    impl: [{}, {}, {}],
+    verify: [{}, {}, {}, {}],
+    review: [{}, {}, {}, {}, pass],
+  }[step];
   return walk(flow, script).directives.at(-1);
 };
 
-test('happy path: gather→plan→impl→verify→review→summary→done', () => {
-  const { directives } = walk(flow, [{}, {}, {}, pass, {}, {}]);
-  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'impl', 'verify', 'review', 'summary', 'done']);
+test('happy path reaches pull request before done', () => {
+  const { directives } = walk(flow, [{}, {}, {}, {}, pass, {}, {}, {}, {}]);
+  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'git_prep', 'impl', 'verify', 'review', 'summary', 'commit', 'pull_request', 'done']);
   assert.equal(directives.at(-1).kind, 'end');
   assert.equal(directives.at(-1).notify, false);
 });
@@ -61,8 +67,8 @@ test('first stage and initial state agree', () => {
 });
 
 test('first fail → fix on mid, second fail → fix on high, third → stop_notify', () => {
-  const { directives } = walk(flow, [{}, {}, {}, fail, fail, fail, fail, fail]);
-  const tail = directives.slice(3).map((d) => [d.step, d.tier, d.attempt]);
+  const { directives } = walk(flow, [{}, {}, {}, {}, fail, fail, fail, fail, fail]);
+  const tail = directives.slice(4).map((d) => [d.step, d.tier, d.attempt]);
   assert.deepEqual(tail, [
     ['verify', 'low', 1],
     ['fix', 'mid', 1],
@@ -78,8 +84,8 @@ test('first fail → fix on mid, second fail → fix on high, third → stop_not
 });
 
 test('passing tests resets attempts', () => {
-  const { directives, state } = walk(flow, [{}, {}, {}, fail, {}, pass]);
-  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'impl', 'verify', 'fix', 'verify', 'review']);
+  const { directives, state } = walk(flow, [{}, {}, {}, {}, fail, {}, pass]);
+  assert.deepEqual(directives.map((d) => d.step), ['gather', 'plan', 'git_prep', 'impl', 'verify', 'fix', 'verify', 'review']);
   assert.deepEqual(state.attempts, { review: 1 });
   // a later loop starts at fix attempt 1 again
   const r = nextStage(flow, { ...state, current: 'verify' }, { step: 'verify', status: 'failed', vars: { 'tests.result': 'fail' } });
@@ -119,10 +125,26 @@ test('deviation recorded and accepted', () => {
   assert.ok(!('deviation' in ok));
 });
 
-test('disabled stages are skipped (plan→git_prep→impl, summary→commit→pull_request→done)', () => {
-  assert.equal(nextStage(flow, initialStateAt('plan'), { step: 'plan', status: 'done' }).directive.step, 'impl');
-  const r = nextStage(flow, initialStateAt('summary'), { step: 'summary', status: 'done' });
-  assert.equal(r.directive.step, 'done');
+test('git stages are on and carry instructions', () => {
+  const afterPlan = nextStage(flow, initialStateAt('plan'), { step: 'plan', status: 'done' });
+  assert.equal(afterPlan.directive.step, 'git_prep');
+  assert.match(afterPlan.directive.instructions, /dirty/);
+  const afterSummary = nextStage(flow, initialStateAt('summary'), { step: 'summary', status: 'done' });
+  assert.equal(afterSummary.directive.step, 'commit');
+  assert.match(afterSummary.directive.instructions, /secrets/);
+});
+
+test('disabled stages are skipped', () => {
+  const f = {
+    start: 'a',
+    steps: {
+      a: { type: 'stage', title: 'A', next: 'b' },
+      b: { type: 'stage', title: 'B', enabled: false, next: 'c' },
+      c: { type: 'end', title: 'C' },
+    },
+  };
+  const r = nextStage(f, initialState(f), { step: 'a', status: 'done' });
+  assert.equal(r.directive.step, 'c');
   assert.equal(r.directive.kind, 'end');
 });
 

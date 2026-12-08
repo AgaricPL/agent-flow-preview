@@ -1,12 +1,50 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRuns, useNow } from './useRuns.js';
 import { sumTotals } from './flow/toGraph.js';
-import { fmtDuration, waiting } from './format.js';
+import { fmtDuration, fmtTime, waiting } from './format.js';
 import RunList from './components/RunList.jsx';
 import FlowDiagram from './components/FlowDiagram.jsx';
 import DetailPanel from './components/DetailPanel.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import DisabledToggle, { loadShowDisabled, saveShowDisabled } from './components/DisabledToggle.jsx';
+
+function Unfixed({ items }) {
+  if (!items?.length) return null;
+  const multi = items.length > 1;
+  const long = items.some((text) => text.length > 160 || text.includes('\n'));
+  if (!multi && !long) return <p className="run-summary run-unfixed">Unfixed: {items[0]}</p>;
+  return (
+    <details className="run-unfixed">
+      <summary>Unfixed{multi ? ` (${items.length})` : ''}</summary>
+      <ul>
+        {items.map((text, i) => <li key={i}>{text}</li>)}
+      </ul>
+    </details>
+  );
+}
+
+function RunLog({ run }) {
+  const rows = run.journal || [];
+  if (!rows.length) return null;
+  return (
+    <details className="run-log" open>
+      <summary>Log ({rows.length})</summary>
+      <ol>
+        {rows.map((row, i) => (
+          <li key={`${row.at}-${i}`}>
+            <span className="muted">{fmtTime(row.at)}</span>
+            {' '}{row.kind}
+            {row.step ? ` ${row.step}` : ''}
+            {row.status ? ` ${row.status}` : ''}
+            {row.next ? ` → ${row.next}` : ''}
+            {row.text ? <span className="run-log-text"> {row.text}</span> : null}
+          </li>
+        ))}
+      </ol>
+      <p className="muted">~/.agentflow/runs/{run.project}/{run.id}.log</p>
+    </details>
+  );
+}
 
 function RunHeader({ run, now }) {
   const t = sumTotals(run.steps || [], now);
@@ -22,7 +60,7 @@ function RunHeader({ run, now }) {
           <span>{run.project}</span>
         </div>
         {run.summary && <p className="run-summary">{run.summary}</p>}
-        {run.unfixed?.length > 0 && <p className="run-summary run-unfixed">Unfixed: {run.unfixed.join('; ')}</p>}
+        <Unfixed items={run.unfixed} />
       </div>
       <div className="run-header-stats">
         <div className="stat">
@@ -79,6 +117,7 @@ export default function App() {
             <div className="diagram">
               <FlowDiagram run={run} now={now} selectedStep={step} onSelect={setStep} hideDisabled={!showDisabled} />
             </div>
+            <RunLog run={run} />
           </>
         ) : (
           <div className="main-empty muted">{runs?.length ? 'Loading run…' : 'Select a run'}</div>

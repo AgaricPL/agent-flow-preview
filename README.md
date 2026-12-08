@@ -93,10 +93,11 @@ Check the setup with the CLI (from the plugin folder):
 node dist/cli/agentflow.js doctor        # paths, settings, subagent files, board
 node dist/cli/agentflow.js doctor --fix  # regenerate Claude Code and Cursor subagent files
 node dist/cli/agentflow.js open          # start or reuse the board and open it
+node dist/cli/agentflow.js update        # git pull the clone, then refresh the Cursor plugin and skill
 ```
 
 If you install the package globally (`npm install -g .`), the same commands are
-available as `agentflow doctor` and `agentflow open`.
+available as `agentflow doctor`, `agentflow open` and `agentflow update`.
 
 ## Usage
 
@@ -109,7 +110,8 @@ In Claude Code, run the skill and describe the task:
 Claude may also pick the skill on its own when you ask it to implement a
 change or fix a bug. The agent:
 
-1. calls `flow_start`, prints the board URL and opens the board once
+1. calls `flow_start`, opens the board once (in Cursor, in the IDE browser;
+   in Claude Code, in the system browser) and prints the URL
    (a second session reuses the same board; it does not open another tab);
 2. works stage by stage, asking `flow_step` for the next one;
 3. runs Plan, Tests, Fix and Review in subagents with the configured model;
@@ -124,13 +126,26 @@ then all stages run on the current model.
 If the board or the MCP server fails, the agent keeps working in the same
 stage order without the board. The board never blocks the work.
 
+The board runs in its own process. Closing the agent session disconnects MCP
+and leaves the page up. The board exits about 15 seconds after the last page
+closes (long enough to refresh) and after 30 minutes if the page was never
+opened. Each transition is appended to the run log and shown on the board
+under Log.
+
 ### The default flow
 
-Context → Plan (high) → Implementation (your session) → Tests (low) →
-Tests passed? → Fix (mid, then high; at most 2 attempts) → Review (mid) →
-Summary. Git preparation, Commit and Pull request stages exist but are off by
-default; the board hides disabled stages unless you tick "Show disabled". The
-flow is defined in `skills/dev-loop/flow.yaml`.
+Context → Plan (high) → Git preparation → Implementation (your session) →
+Tests (low) → Tests passed? → Fix (mid, then high; at most 2 attempts) →
+Review (mid) → Summary → Commit → Pull request. Set `enabled: false` on a
+step in `~/.agentflow/settings.yaml` (`flow.dev-loop.steps`) or
+`<project>/.agentflow/dev-loop.yaml` to turn it off. The board hides disabled
+stages unless you tick "Show disabled". The flow is defined in
+`skills/dev-loop/flow.yaml`.
+
+`agentflow update` (alias `upgrade`) runs `git pull --ff-only` in the clone
+recorded at `~/.agentflow/source.json`, then copies the plugin and the skill
+into Cursor's local plugins folder. Reload the Cursor window afterwards.
+Claude Code updates from the marketplace instead.
 
 ## Where files live
 
@@ -143,6 +158,7 @@ flow is defined in `skills/dev-loop/flow.yaml`.
 | Plugin code (Cursor) | `~/.cursor/plugins/local/agent-flow-preview/` | `npm run sync:cursor` | replaced on the next sync |
 | Global settings | `~/.agentflow/settings.yaml` | you | not touched |
 | Runs | `~/.agentflow/runs/<project>/<run-id>.json` | server | not touched |
+| Run log | `~/.agentflow/runs/<project>/<run-id>.log` | server | not touched |
 | Board server state | `~/.agentflow/server.json` | server | not touched |
 | Server log | `~/.agentflow/server.log` | server | not touched |
 | Project overrides | `<project>/.agentflow/dev-loop.yaml`, `<project>/.agentflow/settings.yaml` | you | not touched |

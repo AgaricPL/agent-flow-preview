@@ -23,8 +23,15 @@ see Fallback.
      In Cursor, stages stay on the session model until tools.cursor.models in ~/.agentflow/settings.yaml names real model ids; inherit writes no subagent file.
    - `task`: the user's request, verbatim or summarized.
 2. Keep `run_id` for all later calls.
-3. Tell the user the board URL in one line: `Board: <board_url>` (skip this if
-   `board_url` is null).
+3. Open the board, then tell the user the URL in one line: `Board: <board_url>`
+   (skip the line if `board_url` is null). In Cursor, when the result includes
+   `open_board`, open `board_url` in the IDE browser in this same turn, before
+   Context. Do not wait for the user to click. If that browser already shows
+   this URL, do not open a second tab. In Claude Code the server opens the
+   system browser; still print the line. The board stays up after this
+   session ends. It exits about 15 seconds after the page is closed. Each
+   transition is appended to `~/.agentflow/runs/<project>/<run-id>.log` and
+   shown on the board under Log.
 4. If `agents_reload_needed` is true, say once: "Per-stage model routing starts
    in your next session; this run uses the current model." Do not repeat it.
 5. Continue with the returned `directive`.
@@ -68,7 +75,8 @@ What each default stage means:
 - **Review:** review the diff for bugs, scope creep and repo conventions; run
   the full test suite if it is reasonable.
 - **Summary:** prepare the final note (see Finish).
-- **Git preparation / Commit / Pull request** (off by default): see Rules 5–6.
+- **Git preparation / Commit / Pull request** (on by default): see Rules 5–6.
+  Skip Commit and Pull request when the user said not to publish.
 
 If you must leave the flow (skip a stage, go back, stop early), call
 `flow_event` with `type: "deviation"` and `data: { "reason": "..." }`.
@@ -100,8 +108,8 @@ If the agentflow tools are missing, or any agentflow call fails or returns
 is unavailable; continuing without it." Then continue the work in this order,
 starting from the stage you were in:
 
-Context → Plan → Implementation → Tests → (Fix, at most 2 attempts, then
-Tests again) → Review → Summary
+Context → Plan → Git preparation → Implementation → Tests → (Fix, at most 2
+attempts, then Tests again) → Review → Summary → Commit → Pull request
 
 Ask questions in one batch in Plan, follow the Rules, and end with the final
 note from Finish. Do not call agentflow tools again in this task.
@@ -117,11 +125,14 @@ note from Finish. Do not call agentflow tools again in this task.
 4. **Do not dig through git history by default.** When the error and the code
    are clear, fix right away. Use history only when the cause is unclear or the
    user asks.
-5. **Git safety:** if Git preparation is enabled and the working tree is dirty,
-   stop the run and tell the user. Never commit to the default branch; use a
-   separate branch.
-6. **Push first, then create the pull request once.** If creating the PR fails,
-   print the link to create it manually; do not retry.
+5. **Git preparation:** if this is not a git repo, or the working tree is already
+   dirty, stop with `flow_finish` status `aborted` and tell the user. If the
+   tree is clean, create a new branch from the default branch. Never commit on
+   `main` or `master`.
+6. **Commit, then push once, then create the pull request once.** If the user
+   said not to publish, skip Commit and Pull request. If creating the PR fails,
+   print the link to create it manually; do not retry. Put the PR URL in the
+   stage summary.
 7. **Tests:** first the scope touched by the change; the full suite in Review or
    before a commit. Run independent test groups in parallel (at most 3).
 8. **Limit attempts:** at most 4 attempts per error signature. If a test run
@@ -130,6 +141,16 @@ note from Finish. Do not call agentflow tools again in this task.
 10. **The board never blocks the work:** an agentflow error means continue
     (see Fallback).
 11. **End with a short summary** (see Finish).
+
+## Where to change the flow
+
+The default flow is `skills/dev-loop/flow.yaml` in this plugin. Override steps
+by id in `~/.agentflow/settings.yaml` under `flow.dev-loop.steps`, or in
+`<project>/.agentflow/dev-loop.yaml` (this file wins). Example:
+`steps: { pull_request: { enabled: false } }`. `agentflow doctor` prints the
+same paths. `agentflow update` (alias `upgrade`) pulls the git checkout and
+refreshes the Cursor plugin, including this skill. Reload the Cursor window
+afterwards.
 
 ## Finish
 

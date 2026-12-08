@@ -11,7 +11,8 @@ import { startSegment, endOpenSegment, stepTotals } from '../runs/segments.js';
 import { redact } from '../redact.js';
 import { generateAgents as realGenerateAgents } from '../agents/generate.js';
 import { AGENT_TOOLS } from '../hosts.js';
-import { ensureBoard as realEnsureBoard } from '../board/ensure.js';
+import { ensureDetachedBoard } from '../board/detach.js';
+import { pushJournal, appendRunLog } from '../runs/journal.js';
 
 const STEP_ID = z.string().min(1).max(100);
 const RUN_ID = z.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
@@ -54,7 +55,7 @@ export const schemas = {
 };
 
 export const descriptions = {
-  flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.',
+  flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.',
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known. Follow the returned directive; if stop is present, tell the user why and stop.',
   flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason).',
   flow_finish: 'Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.',
@@ -182,17 +183,25 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   const iso = () => now().toISOString();
   const store = new RunStore(runsDir, { now });
   const version = readVersion(pluginRoot);
+  function remember(run, entry) {
+    const line = pushJournal(run, entry);
+    try { appendRunLog(path.join(runsDir, run.project, `${run.id}.log`), line); } catch { /* the run file still has the line */ }
+  }
   let board = null; // kept for the life of the process while we own it
   // Claude Code loads subagent files at session start. Once this process (one
   // agent session) wrote them, no tier is loaded for any later run it starts.
   let wroteAgentsThisProcess = false;
 
-  async function boardUrl(settings, warnings) {
+  async function boardUrl(settings, warnings, tool) {
     if (board?.owner) return board.url;
     try {
-      const ensure = deps.ensureBoard ?? realEnsureBoard;
+      const ensure = deps.ensureBoard ?? ensureDetachedBoard;
       const port = Number(settings?.options?.port) || 8787;
-      board = await ensure({ basePort: port, range: 10, runsDir, webDir: path.join(pluginRoot, 'dist', 'web'), home, version });
+      const cursor = tool === 'cursor' ? { open: () => {} } : {};
+      board = await ensure({
+        basePort: port, range: 10, runsDir, webDir: path.join(pluginRoot, 'dist', 'web'),
+        home, pluginRoot, env, version, ...cursor,
+      });
       return board.url;
     } catch (e) {
       warnings.push({ message: `board not started: ${e?.message ?? e}` });
@@ -256,7 +265,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       warnings.push({ message: `subagent files are not generated for tool ${tool} in this version; all stages run in the main session` });
     }
 
-    const url = await boardUrl(cfg.settings, warnings);
+    const url = await boardUrl(cfg.settings, warnings, tool);
 
     const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
     const at = iso();
@@ -269,6 +278,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       directive = adjustDirective(firstStage(cfg.flow), run);
       if (directive.kind === 'stage') openStepEntry(run, directive, at);
       else run.currentStep = directive.step;
+      remember(run, { at, kind: 'start', step: directive.step, text: title });
     });
 
     const stages = Object.entries(cfg.flow.steps).map(([step, s]) => ({ step, title: s.title, type: s.type, enabled: s.enabled !== false }));
@@ -277,6 +287,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       run_id: `${created.project}/${created.id}`,
       project: created.project,
       board_url: url,
+      ...(tool === 'cursor' && url ? { open_board: 'Open board_url in the IDE browser now, before Context. Do not wait for the user to click. If it already shows this URL, do not open a second tab.' } : {}),
       directive,
       stages,
       agents_reload_needed: reload,
@@ -320,6 +331,10 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
       }
+      remember(run, {
+        at, kind: 'step', step: input.step, status: input.status, next: directive.step,
+        ...(input.summary !== undefined ? { text: redact(input.summary) } : {}),
+      });
       return out;
     });
   };
@@ -332,13 +347,16 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     return mutate(input.run_id, (run) => {
       const entry = activeEntry(run);
       if (input.type === 'deviation') {
-        run.deviations.push({ at, step: run.currentStep, reason: redact(str(data.reason ?? data.text)) });
+        const reason = redact(str(data.reason ?? data.text));
+        run.deviations.push({ at, step: run.currentStep, reason });
+        remember(run, { at, kind: 'deviation', step: run.currentStep, text: reason });
         return { ok: true };
       }
       if (input.type === 'note') {
         const note = { at, text: redact(str(data.text ?? data.note)) };
         if (entry) (entry.notes ??= []).push(note);
         else (run.notes ??= []).push(note);
+        remember(run, { at, kind: 'note', step: run.currentStep, text: note.text });
         return { ok: true };
       }
       if (!entry) throw new ToolError('no_active_step', 'no stage is running in this run');
@@ -365,6 +383,12 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         const command = data.command !== undefined ? redact(str(data.command)) : (waiting?.detail ?? '');
         entry.approvals.push({ command, waitSeconds });
       }
+      const asked = input.type === 'question' ? list(data.questions, data.question ?? data.text)[0] : '';
+      const answered = input.type === 'answer' ? list(data.answers, data.answer ?? data.text)[0] : '';
+      const text = input.type === 'question' ? redact(asked)
+        : input.type === 'answer' ? redact(answered)
+          : input.type === 'approval_wait' || input.type === 'approval_done' ? redact(str(data.command)) : '';
+      remember(run, { at, kind: input.type, step: run.currentStep, ...(text ? { text } : {}) });
       return { ok: true };
     });
   };
@@ -384,6 +408,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       run.finishedAt = at;
       if (input.summary !== undefined) run.summary = redact(input.summary);
       if (input.unfixed) run.unfixed = input.unfixed.map(redact);
+      const endEntry = [...run.steps].reverse().find((s) => run.flowSnapshot?.steps?.[s.id]?.type === 'end');
+      if (endEntry && run.summary) endEntry.summary = run.summary;
+      remember(run, { at, kind: 'finish', status: input.status, ...(run.summary ? { text: run.summary } : {}) });
     });
     return { ok: true, board_url: board?.url ?? null };
   };

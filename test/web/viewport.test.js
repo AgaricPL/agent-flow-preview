@@ -31,6 +31,14 @@ test('centering on a node near the start does not leave empty space before the f
   assert.ok(toScreen(end, 13 * 300 + 200) < 1200 && toScreen(end, 13 * 300 + 200) >= 1200 * 0.9 - 1e-9);
 });
 
+test('a fixed readable zoom stays put and centers the focus node', () => {
+  const nodes = Array.from({ length: 14 }, (_, i) => n(`s${i}`, i * 300));
+  const v = initialViewport({ nodes, width: 1200, height: 600, minZoom: 1.25, maxZoom: 1.25, focusId: 's7' });
+  assert.equal(v.zoom, 1.25);
+  const center = toScreen(v, 7 * 300 + 100);
+  assert.ok(Math.abs(center - 600) < 1e-6, String(center));
+});
+
 test('without a focus node the first node is used; empty input gives the identity', () => {
   const nodes = Array.from({ length: 14 }, (_, i) => n(`s${i}`, i * 300));
   const v = initialViewport({ nodes, width: 1200, height: 600, minZoom: 0.7, padding: 0.1, focusId: 'missing' });

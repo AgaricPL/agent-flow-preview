@@ -21,7 +21,7 @@ steps:
   git_prep:
     type: stage
     title: Git preparation
-    enabled: false
+    instructions: "If this is not a git repo, or the working tree is dirty, stop the run with flow_finish status aborted and tell the user. If the tree is clean, create a new branch from the default branch. Never commit on main or master."
     next: impl
 
   impl:
@@ -74,13 +74,13 @@ steps:
   commit:
     type: stage
     title: Commit
-    enabled: false
+    instructions: "Commit only this task's changes on the branch from Git preparation. Never commit secrets. If the user said not to publish, skip this stage."
     next: pull_request
 
   pull_request:
     type: stage
     title: Pull request
-    enabled: false
+    instructions: "Push the branch once, then create the pull request once. If that fails, print the link to create it manually and do not retry. Put the PR URL in the summary. If the user said not to publish, skip this stage."
     next: done
 
   stop_notify:
