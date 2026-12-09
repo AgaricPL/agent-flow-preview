@@ -49,7 +49,7 @@ function isDir(p) {
 }
 
 function load(pluginRoot, env) {
-  return loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'dev-loop', tool: 'claude-code', env });
+  return loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'agent-flow-preview', tool: 'claude-code', env });
 }
 
 export async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false, basePort } = {}) {
@@ -80,7 +80,7 @@ export async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix 
       let models = cfg.models;
       if (tool !== 'claude-code') {
         try {
-          models = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'dev-loop', tool, env }).models;
+          models = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'agent-flow-preview', tool, env }).models;
         } catch (e) {
           configWarnings.push({ message: e.message });
           continue;
@@ -98,7 +98,7 @@ export function formatDoctor(r) {
     ['agentflow home', r.agentflowHome],
     ...Object.entries(r.toolDirs).map(([n, t]) => [n, `${t.path} (${t.exists ? 'found' : 'missing'}; agents/ ${t.agentsDirExists ? 'present' : 'absent'})`]),
     ['board', r.board.url ?? 'not running'],
-    ['flow config', 'skills/dev-loop/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/dev-loop.yaml'],
+    ['flow config', 'skills/agent-flow-preview/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/agent-flow-preview.yaml'],
     ['run logs', '~/.agentflow/runs/<project>/<run-id>.log'],
     ['config warnings', r.configWarnings.length ? String(r.configWarnings.length) : 'none'],
   ];

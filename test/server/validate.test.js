@@ -10,13 +10,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const readYaml = (p) => parse(fs.readFileSync(path.join(root, p), 'utf8'));
 const head = 'version: 1\nname: x\nstart: a\nsteps:\n';
 
-test('default dev-loop flow is valid with no errors', () => {
-  const { errors } = validateFlow(readYaml('skills/dev-loop/flow.yaml'));
+test('default agent-flow-preview flow is valid with no errors', () => {
+  const { errors } = validateFlow(readYaml('skills/agent-flow-preview/flow.yaml'));
   assert.deepEqual(errors, []);
 });
 
 test('default flow wires git stages and leaves them on', () => {
-  const f = readYaml('skills/dev-loop/flow.yaml');
+  const f = readYaml('skills/agent-flow-preview/flow.yaml');
   assert.equal(f.steps.plan.next, 'git_prep');
   assert.equal(f.steps.git_prep.next, 'impl');
   assert.equal(f.steps.summary.next, 'commit');

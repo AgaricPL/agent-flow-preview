@@ -60,7 +60,7 @@ Windows, PowerShell, Node.js 20+, Claude Code installed and signed in.
 3. Run the skill on a small task that touches the failing code, for example:
 
    ```text
-   /agent-flow-preview:dev-loop Add a multiply(a, b) function to sum.js with a test
+   /agent-flow-preview:agent-flow-preview Add a multiply(a, b) function to sum.js with a test
    ```
 
    Answer any Plan questions. The first Tests run should fail because of the

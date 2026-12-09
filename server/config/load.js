@@ -98,7 +98,10 @@ export function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.
     const { flow: userFlowSection, ...userSettings } = user.value;
     settings = deepMerge(settings, userSettings);
     stamp(origins, 'settings', userSettings, 'user');
-    const section = userFlowSection?.[skill];
+    // dev-loop was the skill's previous name. An old settings key still applies.
+    const section = userFlowSection?.[skill] !== undefined
+      ? userFlowSection[skill]
+      : (skill === 'agent-flow-preview' ? userFlowSection?.['dev-loop'] : undefined);
     if (section !== undefined) {
       if (isPlain(section)) {
         flow = deepMerge(flow, section);
@@ -139,7 +142,11 @@ export function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.
     stamp(origins, 'settings', projSettings, 'project');
   }
 
-  const projFlowFile = path.join(projDir, `${skill}.yaml`);
+  const currentFlowFile = path.join(projDir, `${skill}.yaml`);
+  const legacyFlowFile = path.join(projDir, 'dev-loop.yaml');
+  const projFlowFile = skill === 'agent-flow-preview' && !fs.existsSync(currentFlowFile) && fs.existsSync(legacyFlowFile)
+    ? legacyFlowFile
+    : currentFlowFile;
   const projFlow = readLayerFile(projFlowFile, warnings, { optional: true });
   if (projFlow) {
     files.push(projFlowFile);

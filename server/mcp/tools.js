@@ -19,7 +19,7 @@ const RUN_ID = z.string().min(1).max(300).describe('run_id returned by flow_star
 
 export const schemas = {
   flow_start: {
-    skill: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default('dev-loop').describe('Flow skill name (default dev-loop)'),
+    skill: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default('agent-flow-preview').describe('Flow skill name (default agent-flow-preview)'),
     title: z.string().min(1).max(200).describe('Short title of the task'),
     project_dir: z.string().min(1).max(4096).describe('Absolute path of the workspace root'),
     tool: z.enum(['claude-code', 'cursor', 'antigravity', 'other']).default('claude-code').describe('The AI tool you are running in'),

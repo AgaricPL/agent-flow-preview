@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { parse } from 'yaml';
 import { firstStage, initialState, nextStage } from '../../server/flow/engine.js';
 
-const load = () => parse(fs.readFileSync(new URL('../../skills/dev-loop/flow.yaml', import.meta.url), 'utf8'));
+const load = () => parse(fs.readFileSync(new URL('../../skills/agent-flow-preview/flow.yaml', import.meta.url), 'utf8'));
 const flow = load();
 
 // Walk the flow: each entry of `script` is a report (step defaults to current).

@@ -45,7 +45,7 @@ tools:
     models: { high: <model id>, mid: <model id>, low: <model id> }
 ```
 
-Put that in `~/.agentflow/settings.yaml`, then from the plugin folder run `node dist/cli/agentflow.js doctor --fix` and start a new Cursor session. Run the flow with `/agent-flow-preview:dev-loop`.
+Put that in `~/.agentflow/settings.yaml`, then from the plugin folder run `node dist/cli/agentflow.js doctor --fix` and start a new Cursor session. Run the flow with `/agent-flow-preview`.
 
 ## Install in Claude Code
 
@@ -101,14 +101,17 @@ available as `agentflow doctor`, `agentflow open` and `agentflow update`.
 
 ## Usage
 
-In Claude Code, run the skill and describe the task:
+In Cursor, run the skill and describe the task:
 
 ```text
-/agent-flow-preview:dev-loop Fix the pagination on the orders list
+/agent-flow-preview Fix the pagination on the orders list
 ```
 
-Claude may also pick the skill on its own when you ask it to implement a
-change or fix a bug. The agent:
+Claude Code namespaces a plugin skill, so the same command there is
+`/agent-flow-preview:agent-flow-preview`.
+
+The agent may also pick the skill on its own when you ask it to implement a
+change or fix a bug. It:
 
 1. calls `flow_start`, opens the board once (in Cursor, in the IDE browser;
    in Claude Code, in the system browser) and prints the URL
@@ -137,10 +140,10 @@ under Log.
 Context → Plan (high) → Git preparation → Implementation (your session) →
 Tests (low) → Tests passed? → Fix (mid, then high; at most 2 attempts) →
 Review (mid) → Summary → Commit → Pull request. Set `enabled: false` on a
-step in `~/.agentflow/settings.yaml` (`flow.dev-loop.steps`) or
-`<project>/.agentflow/dev-loop.yaml` to turn it off. The board hides disabled
+step in `~/.agentflow/settings.yaml` (`flow.agent-flow-preview.steps`) or
+`<project>/.agentflow/agent-flow-preview.yaml` to turn it off. The board hides disabled
 stages unless you tick "Show disabled". The flow is defined in
-`skills/dev-loop/flow.yaml`.
+`skills/agent-flow-preview/flow.yaml`.
 
 `agentflow update` (alias `upgrade`) runs `git pull --ff-only` in the clone
 recorded at `~/.agentflow/source.json`, then copies the plugin and the skill
@@ -161,7 +164,7 @@ Claude Code updates from the marketplace instead.
 | Run log | `~/.agentflow/runs/<project>/<run-id>.log` | server | not touched |
 | Board server state | `~/.agentflow/server.json` | server | not touched |
 | Server log | `~/.agentflow/server.log` | server | not touched |
-| Project overrides | `<project>/.agentflow/dev-loop.yaml`, `<project>/.agentflow/settings.yaml` | you | not touched |
+| Project overrides | `<project>/.agentflow/agent-flow-preview.yaml`, `<project>/.agentflow/settings.yaml` | you | not touched |
 | Generated subagents | `~/.claude/agents/agentflow-*.md`, `~/.cursor/agents/agentflow-*.md` | server (generator) | regenerated from settings |
 
 - Set `AGENTFLOW_HOME` to move `~/.agentflow/` elsewhere. The Claude Code
@@ -192,7 +195,7 @@ tools:
     effort: { high: high }
 
 flow:                       # merged with the default flow by step id
-  dev-loop:
+  agent-flow-preview:
     steps:
       verify: { tier: low }
       retries_left: { when: { var: attempt, lt: 2 } }
@@ -211,7 +214,7 @@ Claude Code defaults: `high: opus` (effort `high`), `mid: sonnet`,
 
 Layers, from lowest to highest: plugin defaults, `~/.agentflow/settings.yaml`,
 then the project's `<project>/.agentflow/settings.yaml` (options) and
-`<project>/.agentflow/dev-loop.yaml` (flow changes, merged by step id, for
+`<project>/.agentflow/agent-flow-preview.yaml` (flow changes, merged by step id, for
 example `steps: { verify: { tier: mid } }`). If a merged flow is invalid, the
 plugin flow is used and a warning is reported. The tier-to-model mapping
 (`tools.*`) is read only from the global file: a project may change the tier of
@@ -243,7 +246,7 @@ MIT. See [`LICENSE`](LICENSE). Third-party components, including `elkjs`
 
 | Phase | Scope |
 |---|---|
-| 1. Core + Claude Code | MCP server, flow validation, settings layers, runs on disk, run board with detail panel, `dev-loop` skill, per-tier subagents, escalation |
+| 1. Core + Claude Code | MCP server, flow validation, settings layers, runs on disk, run board with detail panel, `agent-flow-preview` skill, per-tier subagents, escalation |
 | 2. Cursor (this release) | Cursor manifest and subagent generator, local install |
 | 3. Timing and questions | Question batch UI, approval hooks for Claude Code, notifications, "no signal" detection |
 | 4. Settings and statistics | Settings view with layers, run history, stage statistics |

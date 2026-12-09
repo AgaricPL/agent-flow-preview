@@ -1,6 +1,6 @@
 version: 1
 flow:
-  dev-loop:
+  agent-flow-preview:
     steps:
       verify: { tier: high }
       review: { tier: low }

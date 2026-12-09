@@ -14559,7 +14559,7 @@ function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.env }) 
     const { flow: userFlowSection, ...userSettings } = user.value;
     settings = deepMerge(settings, userSettings);
     stamp(origins, "settings", userSettings, "user");
-    const section = userFlowSection?.[skill];
+    const section = userFlowSection?.[skill] !== void 0 ? userFlowSection[skill] : skill === "agent-flow-preview" ? userFlowSection?.["dev-loop"] : void 0;
     if (section !== void 0) {
       if (isPlain2(section)) {
         flow = deepMerge(flow, section);
@@ -14596,7 +14596,9 @@ function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.env }) 
     settings = deepMerge(settings, projSettings);
     stamp(origins, "settings", projSettings, "project");
   }
-  const projFlowFile = path3.join(projDir, `${skill}.yaml`);
+  const currentFlowFile = path3.join(projDir, `${skill}.yaml`);
+  const legacyFlowFile = path3.join(projDir, "dev-loop.yaml");
+  const projFlowFile = skill === "agent-flow-preview" && !fs3.existsSync(currentFlowFile) && fs3.existsSync(legacyFlowFile) ? legacyFlowFile : currentFlowFile;
   const projFlow = readLayerFile(projFlowFile, warnings, { optional: true });
   if (projFlow) {
     files.push(projFlowFile);
@@ -15324,7 +15326,7 @@ async function serveCommand({
   const home = agentflowHome(env);
   let listenPort = port;
   if (!listenPort) {
-    const cfg = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "dev-loop", tool: "claude-code", env });
+    const cfg = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "agent-flow-preview", tool: "claude-code", env });
     listenPort = Number(cfg.settings?.options?.port) || 8787;
   }
   let pkgVersion = version;
@@ -15544,7 +15546,7 @@ function isDir(p) {
   }
 }
 function load(pluginRoot, env) {
-  return loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "dev-loop", tool: "claude-code", env });
+  return loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "agent-flow-preview", tool: "claude-code", env });
 }
 async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false, basePort } = {}) {
   const dirs = toolDirs(env);
@@ -15574,7 +15576,7 @@ async function doctor({ env = process.env, pluginRoot = PLUGIN_ROOT, fix = false
       let models = cfg.models;
       if (tool !== "claude-code") {
         try {
-          models = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "dev-loop", tool, env }).models;
+          models = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: "agent-flow-preview", tool, env }).models;
         } catch (e) {
           configWarnings.push({ message: e.message });
           continue;
@@ -15591,7 +15593,7 @@ function formatDoctor(r) {
     ["agentflow home", r.agentflowHome],
     ...Object.entries(r.toolDirs).map(([n, t]) => [n, `${t.path} (${t.exists ? "found" : "missing"}; agents/ ${t.agentsDirExists ? "present" : "absent"})`]),
     ["board", r.board.url ?? "not running"],
-    ["flow config", "skills/dev-loop/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/dev-loop.yaml"],
+    ["flow config", "skills/agent-flow-preview/flow.yaml; ~/.agentflow/settings.yaml; <project>/.agentflow/agent-flow-preview.yaml"],
     ["run logs", "~/.agentflow/runs/<project>/<run-id>.log"],
     ["config warnings", r.configWarnings.length ? String(r.configWarnings.length) : "none"]
   ];
