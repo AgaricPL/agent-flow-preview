@@ -1,9 +1,9 @@
 ---
-name: dev-loop
+name: agent-flow-preview
 description: Use when implementing a change or fixing a bug and the work should follow a visible, staged flow (Context, Plan, Implementation, Tests, Fix, Review, Summary) shown live on the Agent Flow Preview board.
 ---
 
-# dev-loop
+# agent-flow-preview
 
 You work through a staged flow. The agentflow MCP server decides the next
 stage; you do the work and report back. The board in the browser shows the
@@ -144,9 +144,10 @@ note from Finish. Do not call agentflow tools again in this task.
 
 ## Where to change the flow
 
-The default flow is `skills/dev-loop/flow.yaml` in this plugin. Override steps
-by id in `~/.agentflow/settings.yaml` under `flow.dev-loop.steps`, or in
-`<project>/.agentflow/dev-loop.yaml` (this file wins). Example:
+The default flow is `skills/agent-flow-preview/flow.yaml` in this plugin. Override steps
+by id in `~/.agentflow/settings.yaml` under `flow.agent-flow-preview.steps`, or in
+`<project>/.agentflow/agent-flow-preview.yaml` (this file wins). A file or key
+still named `dev-loop` is read when the new name is absent. Example:
 `steps: { pull_request: { enabled: false } }`. `agentflow doctor` prints the
 same paths. `agentflow update` (alias `upgrade`) pulls the git checkout and
 refreshes the Cursor plugin, including this skill. Reload the Cursor window

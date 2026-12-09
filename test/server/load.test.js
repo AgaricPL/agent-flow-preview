@@ -1,17 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../server/config/load.js';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fixture = (n) => path.join(pluginRoot, 'test', 'fixtures', n);
-const base = { pluginRoot, skill: 'dev-loop', tool: 'claude-code' };
+const base = { pluginRoot, skill: 'agent-flow-preview', tool: 'claude-code' };
 const empty = { AGENTFLOW_HOME: fixture('home-empty') };
 
 test('defaults only: plugin flow, models, origins', () => {
   const c = loadConfig({ ...base, projectDir: fixture('home-empty'), env: empty });
-  assert.equal(c.flow.name, 'dev-loop');
+  assert.equal(c.flow.name, 'agent-flow-preview');
   assert.deepEqual(c.models, { high: 'opus', mid: 'sonnet', low: 'haiku', effort: { high: 'high' } });
   assert.equal(c.settings.options.port, 8787);
   assert.equal(c.origins['flow.steps.verify.tier'], 'plugin');
@@ -100,4 +102,18 @@ test('missing plugin defaults throw (packaging bug)', () => {
 
 test('unknown skill with no flow file throws', () => {
   assert.throws(() => loadConfig({ ...base, skill: 'nope', projectDir: fixture('home-empty'), env: empty }));
+});
+
+test('an override saved under the old dev-loop name still applies', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'afp-legacy-'));
+  const home = path.join(dir, 'home');
+  const proj = path.join(dir, 'proj');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(path.join(proj, '.agentflow'), { recursive: true });
+  writeFileSync(path.join(home, 'settings.yaml'), 'version: 1\nflow:\n  dev-loop:\n    steps:\n      review: { tier: low }\n');
+  writeFileSync(path.join(proj, '.agentflow', 'dev-loop.yaml'), 'steps:\n  verify: { tier: mid }\n');
+  const c = loadConfig({ ...base, projectDir: proj, env: { AGENTFLOW_HOME: home } });
+  assert.equal(c.flow.steps.review.tier, 'low');
+  assert.equal(c.flow.steps.verify.tier, 'mid');
+  assert.equal(c.origins['flow.steps.verify.tier'], 'project');
 });

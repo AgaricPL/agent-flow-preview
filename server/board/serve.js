@@ -98,7 +98,7 @@ export async function serveCommand({
   const home = agentflowHome(env);
   let listenPort = port;
   if (!listenPort) {
-    const cfg = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'dev-loop', tool: 'claude-code', env });
+    const cfg = loadConfig({ pluginRoot, projectDir: process.cwd(), skill: 'agent-flow-preview', tool: 'claude-code', env });
     listenPort = Number(cfg.settings?.options?.port) || 8787;
   }
   let pkgVersion = version;

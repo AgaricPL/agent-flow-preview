@@ -1,7 +1,7 @@
 {
   "id": "20261207T100000-add-csv-export-to-reports",
   "project": "demo-shop-2340ba31",
-  "skill": "dev-loop",
+  "skill": "agent-flow-preview",
   "title": "Add CSV export to reports",
   "tool": "claude-code",
   "projectDir": "/home/dev/demo-shop",
@@ -10,7 +10,7 @@
   "updatedAt": "2026-12-07T10:10:20.000Z",
   "flowSnapshot": {
     "version": 1,
-    "name": "dev-loop",
+    "name": "agent-flow-preview",
     "description": "Default coding loop with cheap tests and escalation.",
     "start": "gather",
     "steps": {

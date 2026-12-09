@@ -44281,7 +44281,7 @@ function loadConfig({ pluginRoot: pluginRoot2, projectDir, skill, tool, env = pr
     const { flow: userFlowSection, ...userSettings } = user.value;
     settings = deepMerge(settings, userSettings);
     stamp(origins, "settings", userSettings, "user");
-    const section = userFlowSection?.[skill];
+    const section = userFlowSection?.[skill] !== void 0 ? userFlowSection[skill] : skill === "agent-flow-preview" ? userFlowSection?.["dev-loop"] : void 0;
     if (section !== void 0) {
       if (isPlain2(section)) {
         flow = deepMerge(flow, section);
@@ -44318,7 +44318,9 @@ function loadConfig({ pluginRoot: pluginRoot2, projectDir, skill, tool, env = pr
     settings = deepMerge(settings, projSettings);
     stamp(origins, "settings", projSettings, "project");
   }
-  const projFlowFile = path3.join(projDir, `${skill}.yaml`);
+  const currentFlowFile = path3.join(projDir, `${skill}.yaml`);
+  const legacyFlowFile = path3.join(projDir, "dev-loop.yaml");
+  const projFlowFile = skill === "agent-flow-preview" && !fs3.existsSync(currentFlowFile) && fs3.existsSync(legacyFlowFile) ? legacyFlowFile : currentFlowFile;
   const projFlow = readLayerFile(projFlowFile, warnings, { optional: true });
   if (projFlow) {
     files.push(projFlowFile);
@@ -44909,7 +44911,7 @@ var STEP_ID = external_exports.string().min(1).max(100);
 var RUN_ID = external_exports.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
 var schemas = {
   flow_start: {
-    skill: external_exports.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default("dev-loop").describe("Flow skill name (default dev-loop)"),
+    skill: external_exports.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default("agent-flow-preview").describe("Flow skill name (default agent-flow-preview)"),
     title: external_exports.string().min(1).max(200).describe("Short title of the task"),
     project_dir: external_exports.string().min(1).max(4096).describe("Absolute path of the workspace root"),
     tool: external_exports.enum(["claude-code", "cursor", "antigravity", "other"]).default("claude-code").describe("The AI tool you are running in"),
