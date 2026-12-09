@@ -44979,7 +44979,7 @@ var schemas = {
 };
 var descriptions = {
   flow_start: "Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage. directive.subagent names a subagent on the model tier of the stage that you may delegate to when it helps; otherwise do the stage yourself.",
-  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why and stop.',
+  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why, then call flow_finish with status failed.',
   flow_event: "Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.",
   flow_finish: "Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set; after a stop (flow_stopped) finish with failed. Send run_id, status, summary and unfixed (problems left). Returns board_url.",
   flow_status: "Get the current stage, expected_next, pending stages and per-stage times of a run. Call it first after the context was summarized or a session resumed. Send run_id."
@@ -45031,7 +45031,7 @@ function stoppedAt(run) {
   const cur = run.currentStep;
   if (!cur) return null;
   const s = run.flowSnapshot?.steps?.[cur];
-  if (s ? s.type === "end" && s.notify === true : cur === "loop_guard") return s?.title ?? cur;
+  if (s ? s.type === "end" && s.notify === true : cur === "loop_guard") return s?.title ?? "Flow loop guard";
   return null;
 }
 function refuseStopped(run) {
@@ -45207,13 +45207,13 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     return out;
   }
   function startIteration(run, data, at, str) {
+    refuseStopped(run);
     const name = redact(str(data.name)).trim().slice(0, 100);
     if (!name) throw new ToolError("invalid_input", "iteration_start needs data.name");
     const from = run.flowSnapshot?.iterate_from;
     if (stepType(run, from) !== "stage") throw new ToolError("no_iterations", "this flow has no iterate_from stage, so it cannot run iterations");
     run.iterations ??= [];
     if (run.iterations.some((i) => i.name === name)) throw new ToolError("iteration_exists", `iteration ${name} was already started`);
-    refuseStopped(run);
     const cur = run.currentStep;
     const entry = activeEntry(run);
     let directive;
@@ -45325,6 +45325,10 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
   const flow_step = async (input2) => {
     return mutate(input2.run_id, (run, at) => {
       refuseStopped(run);
+      if (stepType(run, input2.step) !== "stage") {
+        const ids = Object.keys(run.flowSnapshot?.steps ?? {}).filter((id) => stepType(run, id) === "stage");
+        throw new ToolError("unknown_step", `${input2.step} is not a stage of this flow. Expected: ${expectedNext(run) ?? "none"}. Stage ids: ${ids.join(", ")}`);
+      }
       const iteration = input2.iteration === void 0 ? void 0 : redact(input2.iteration).trim();
       if (iteration === "") throw new ToolError("invalid_input", "iteration must not be blank");
       if (iteration !== void 0 && iteration !== run.iteration) {

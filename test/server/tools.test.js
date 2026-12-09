@@ -731,3 +731,19 @@ test('iteration refusals point at the way forward', async () => {
   assert.doesNotMatch(m.message, /after the end directive/);
   assert.equal((await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: '  ' })).error, 'invalid_input');
 });
+
+test('a step id that is not a stage is refused and changes nothing', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Typo', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl']);
+  const before = runFile(id);
+  for (const step of ['tests', 'tests_ok', 'done']) {
+    const r = await tools.flow_step({ run_id: id, step, status: 'done' });
+    assert.equal(r.error, 'unknown_step', step);
+    assert.match(r.message, /flow_step step=verify/);
+  }
+  const after = runFile(id);
+  assert.equal(after.currentStep, 'verify');
+  assert.deepEqual(after.steps, before.steps);
+  assert.equal((await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } })).directive.step, 'review');
+});

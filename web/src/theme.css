@@ -140,18 +140,15 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .run-unfixed ul { margin: 6px 0 0; padding-left: 18px; }
 .run-unfixed li { overflow-wrap: anywhere; white-space: pre-wrap; }
 .run-log { margin: 0 16px 12px; font-size: 12px; min-height: 0; }
-.iter-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 16px 0; }
+.iter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 16px 0; }
+.iter-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .iter-tab {
-  display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 0; font-size: 12px;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font: inherit; font-size: 12px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer;
 }
-.iter-tab > button {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 0 4px 10px;
-  font: inherit; color: var(--text); background: none; border: 0; cursor: pointer;
-}
-.iter-tab:first-child { padding-right: 10px; }
 .iter-tab.is-selected { border-color: var(--text-muted); background: var(--bg-subtle); }
 .iter-tab.is-current { border-color: var(--accent); }
+.iter-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
 .iter-name { font-weight: 500; }
 .iter-branch { color: var(--text-muted); }
 .tests-pass { color: var(--ok); }

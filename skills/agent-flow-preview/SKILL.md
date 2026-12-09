@@ -12,7 +12,8 @@ run live. The board is a helper: it must never block or slow the real work.
 Tools (from the `agentflow` MCP server; your tool may show them with a server
 prefix): `flow_start`, `flow_step`, `flow_event`, `flow_finish`, `flow_status`.
 Every tool returns JSON. `{ "ok": false, "error": ... }` means the call failed.
-A refusal such as `flow_incomplete` or `iteration_in_progress` says in
+A refusal such as `flow_incomplete`, `flow_stopped`, `unknown_step` or
+`iteration_in_progress` says in
 `message` what to do; do that. For any other failure, see Fallback.
 
 ## Start
