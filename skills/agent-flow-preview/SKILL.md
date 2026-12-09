@@ -62,7 +62,8 @@ For each `directive`:
 Every stage is reported with `flow_step`, even one you did long ago. A `note`
 records progress but does not advance the flow. Each `flow_event` answer
 carries `current_step` and `expected_next` (for example
-`flow_step step=impl`): that is the call the board is waiting for.
+`flow_step step=impl`): that is the call the board is waiting for. The board
+counts a gap of more than 10 minutes without any agentflow call as idle.
 
 What each default stage means:
 
@@ -74,9 +75,9 @@ What each default stage means:
   whatever way fits (run the code, a quick test, a screenshot of a page). Add
   or update automated tests for the change, so the suite covers it later.
 - **Tests:** once the changes are done, run the project's whole test suite
-  once and make it pass. If the project has no automated tests, use the
-  closest real check (build, lint, type check) and say so in `summary`.
-  Report the stage as `done` with the outcome in `tests.result`.
+  once. If the project has no automated tests, use the closest real check
+  (build, lint, type check) and say so in `summary`. Report the stage as
+  `done` with the outcome in `tests.result`; a `fail` leads to Fix.
 - **Fix:** fix the cause of the failures, not the tests (unless a test is
   wrong; then say so).
 - **Review:** review the diff for bugs, scope creep and repo conventions.
@@ -100,6 +101,11 @@ A, B and C), each one is an iteration with its own stages on the board:
    its branch first). The answer gives a new `directive`, from
    Implementation again.
 4. After the last iteration's `end` directive, Finish.
+
+If the split becomes clear only after the first pull request, start the
+second iteration at the `end` directive with
+`data: { "name": "B", "branch": "...", "previous": { "name": "A", "branch": "..." } }`:
+the pass already done is named A.
 
 No deviation is needed for this.
 

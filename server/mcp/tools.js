@@ -59,7 +59,7 @@ export const schemas = {
 };
 
 export const descriptions = {
-  flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.',
+  flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage. directive.subagent names a subagent on the model tier of the stage that you may delegate to when it helps; otherwise do the stage yourself.',
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why and stop.',
   flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
   flow_finish: 'Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set. Send run_id, status, summary and unfixed (problems left). Returns board_url.',
@@ -102,19 +102,34 @@ const DEFAULT_IDLE_MINUTES = 10;
 const DEFAULT_STALE_MINUTES = 30;
 const stepType = (run, id) => run.flowSnapshot?.steps?.[id]?.type;
 const stageLabel = (run, id) => `${id} (${run.flowSnapshot?.steps?.[id]?.title ?? id})`;
-const iterationTag = (run) => (run.iteration ? { iteration: run.iteration } : {});
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// The iteration tag for a new entry of `step`. A first iteration started
+// before iterate_from tags entries only from iterate_from on.
+function iterationTag(run, step) {
+  if (!run.iteration) return {};
+  if (run.iterationFrom) {
+    if (step !== run.iterationFrom) return {};
+    delete run.iterationFrom;
+  }
+  return { iteration: run.iteration };
+}
 
 function expectedNext(run) {
   const cur = run.currentStep;
   if (run.status !== 'running' || !cur) return null;
   if (stepType(run, cur) !== 'stage') return 'flow_finish';
-  return `flow_step step=${cur}${run.iteration ? ` iteration=${run.iteration}` : ''}`;
+  const it = run.iteration && /\s/.test(run.iteration) ? JSON.stringify(run.iteration) : run.iteration;
+  return `flow_step step=${cur}${it ? ` iteration=${it}` : ''}`;
 }
 
 // Stages still to report from the current one, the current one included.
+// An open stage is always pending, even in a flow with no normal end.
 function pendingStages(run) {
   const cur = run.currentStep;
-  return run.status === 'running' && stepType(run, cur) === 'stage' ? remainingStages(run.flowSnapshot, cur) : [];
+  if (run.status !== 'running' || stepType(run, cur) !== 'stage') return [];
+  const left = remainingStages(run.flowSnapshot, cur);
+  return left.length ? left : [cur];
 }
 
 const emptyLists = () => ({ segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [] });
@@ -129,7 +144,7 @@ function openStepEntry(run, d, at) {
     modelConfigured: configuredModel(run, d.tier),
     attempt: d.attempt,
     startedAt: at,
-    ...iterationTag(run),
+    ...iterationTag(run, d.step),
     ...emptyLists(),
   };
   startSegment(entry, 'agent', undefined, at);
@@ -157,7 +172,7 @@ function deviationEntry(run, step, at) {
   const entry = {
     id: step, title: s?.title ?? step, status: 'running', tier: s?.tier ?? 'inherit', subagent: null,
     modelConfigured: 'session', attempt: Math.max(1, run.engine?.attempts?.[step] ?? 0), startedAt: at,
-    ...iterationTag(run),
+    ...iterationTag(run, step),
     ...emptyLists(),
   };
   const active = activeEntry(run);
@@ -187,12 +202,11 @@ function deviationEntry(run, step, at) {
 // A gap longer than the idle limit between two calls of a run: the first
 // `limit` minutes stay agent time, the rest of the gap is idle (the agent was
 // most likely waiting for the user between turns).
-function markIdle(run, at) {
+function markIdle(run, entry, at) {
   const limit = (run.idleMinutes ?? DEFAULT_IDLE_MINUTES) * 60000;
   const last = Date.parse(run.lastCallAt ?? run.updatedAt);
   const now = Date.parse(at);
   if (!limit || !Number.isFinite(last) || now - last <= limit) return;
-  const entry = activeEntry(run);
   const open = entry?.segments.find((s) => !s.endedAt);
   if (open?.kind !== 'agent') return;
   const from = new Date(Math.max(last + limit, Date.parse(open.startedAt))).toISOString();
@@ -250,15 +264,15 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     }
   }
 
-  // Load a running run and apply fn under update; finished runs are refused.
+  // Load a running run and apply fn(run, at) under update; finished runs are
+  // refused. Each handler marks idle time on the entry it works on.
   function mutate(runId, fn) {
     const [project, id] = parseRunId(runId);
     let out;
     store.update(project, id, (run) => {
       if (run.status !== 'running') throw new ToolError('run_finished', `run already finished (${run.status})`);
       const at = iso();
-      markIdle(run, at);
-      out = fn(run);
+      out = fn(run, at);
       run.lastCallAt = at;
     });
     return out;
@@ -288,18 +302,30 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const entry = activeEntry(run);
     let directive;
     if (stepType(run, cur) === 'end') {
+      // Iterations decided only after the first pass: that pass gets a name too.
+      const first = run.steps.findIndex((s) => s.id === from);
+      if (!run.iterations.length && first >= 0) {
+        const prev = isPlain(data.previous) ? data.previous : { name: data.previous };
+        const prevName = redact(str(prev.name)).trim().slice(0, 100) || '1';
+        if (prevName === name) throw new ToolError('iteration_exists', `data.previous names the new iteration ${name}`);
+        for (const s of run.steps.slice(first)) s.iteration ??= prevName;
+        const prevBranch = prev.branch !== undefined && prev.branch !== null ? redact(str(prev.branch)).slice(0, 300) : undefined;
+        run.iterations.push({ name: prevName, startedAt: run.steps[first].startedAt, ...(prevBranch ? { branch: prevBranch } : {}) });
+      }
+      delete run.iterationFrom;
       run.iteration = name;
       const res = restartAt(run.flowSnapshot, run.engine, from);
       run.engine = res.state;
       directive = adjustDirective(res.directive, run);
       if (directive.kind === 'stage') openStepEntry(run, directive, at);
       else run.currentStep = directive.step;
-    } else if (!run.iterations.length && entry && pendingStages(run).includes(from)) {
-      // First iteration, before or at iterate_from: stages from now on carry its name.
+    } else if (!run.iterations.length && entry && remainingStages(run.flowSnapshot, cur, { includeDisabled: true }).includes(from)) {
+      // First iteration, before or at iterate_from: stages from there on carry its name.
       run.iteration = name;
       if (cur === from) entry.iteration = name;
+      else run.iterationFrom = from;
     } else {
-      const left = pendingStages(run).map((s) => stageLabel(run, s)).join(', ');
+      const left = pendingStages(run).map((s) => stageLabel(run, s)).join(', ') || 'none';
       throw new ToolError('iteration_in_progress', `finish iteration ${run.iteration ?? '(current)'} first. Remaining stages: ${left}. Report each with flow_step (done or skipped), then start the next iteration after the end directive.`);
     }
     const branch = data.branch !== undefined && data.branch !== null ? redact(str(data.branch)).slice(0, 300) : undefined;
@@ -388,13 +414,14 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   };
 
   const flow_step = async (input) => {
-    const at = iso();
-    return mutate(input.run_id, (run) => {
-      if (input.iteration !== undefined && input.iteration !== run.iteration) {
-        throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; start ${input.iteration} with flow_event type=iteration_start after the end directive`);
+    return mutate(input.run_id, (run, at) => {
+      const iteration = input.iteration === undefined ? undefined : redact(input.iteration).trim();
+      if (iteration !== undefined && iteration !== run.iteration) {
+        throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; start ${iteration} with flow_event type=iteration_start after the end directive`);
       }
       let entry = findEntry(run, input.step);
       if (!entry) entry = deviationEntry(run, input.step, at);
+      markIdle(run, entry, at);
       endOpenSegment(entry, at);
       entry.status = input.status;
       entry.endedAt = at;
@@ -423,7 +450,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         run.steps.push({
           id: directive.step, title: directive.title, status: directive.notify ? 'stopped' : 'done',
           startedAt: at, endedAt: at, durationSeconds: 0,
-          ...iterationTag(run),
+          ...iterationTag(run, directive.step),
           ...emptyLists(),
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
@@ -437,12 +464,12 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   };
 
   const flow_event = async (input) => {
-    const at = iso();
     const data = input.data ?? {};
     const str = (v) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
     const list = (arr, single) => (Array.isArray(arr) ? arr.map(str) : single !== undefined ? [str(single)] : []);
-    return mutate(input.run_id, (run) => {
+    return mutate(input.run_id, (run, at) => {
       const entry = activeEntry(run);
+      markIdle(run, entry, at);
       if (input.type === 'iteration_start') return startIteration(run, data, at, str);
       if (input.type === 'deviation') {
         const reason = redact(str(data.reason ?? data.text));
@@ -492,8 +519,8 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   };
 
   const flow_finish = async (input) => {
-    const at = iso();
-    mutate(input.run_id, (run) => {
+    mutate(input.run_id, (run, at) => {
+      markIdle(run, activeEntry(run), at);
       // The flow ends at an end directive. A stage still open was never
       // reported: finishing as done would show it, and the stages after it, as
       // done when nobody said so.
@@ -516,7 +543,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         for (const id of pending.slice(1)) {
           run.steps.push({
             id, title: run.flowSnapshot.steps[id].title, status: input.remaining,
-            startedAt: at, endedAt: at, durationSeconds: 0, ...iterationTag(run), ...emptyLists(),
+            startedAt: at, endedAt: at, durationSeconds: 0, ...iterationTag(run, id), ...emptyLists(),
           });
         }
       }

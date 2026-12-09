@@ -166,8 +166,11 @@ iteration: `flow_event` with `type: "iteration_start"` and
 `data: { name, branch }` runs the flow again from the flow's
 `iterate_from` stage (Implementation in the default flow), and
 `flow_step` takes an optional `iteration` that must match the active one.
-The first `iteration_start` may come before Implementation; later ones come
-after the end of the previous iteration. The board shows a tab per iteration
+The first `iteration_start` may come before Implementation (stages are
+tagged from `iterate_from` on); later ones come after the end of the
+previous iteration, and gate variables such as `tests.result` start empty
+again. If the first pass already ended untagged, `data.previous`
+(`{ name, branch }`, default name `1`) names it. The board shows a tab per iteration
 with its time, test result and pull request link.
 
 ### The default flow

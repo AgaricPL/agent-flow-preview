@@ -210,5 +210,5 @@ test('remainingStages follows the shortest path to a normal end', async () => {
   const r = restartAt(flow, { current: 'end', vars: { x: 1 }, attempts: { a: 3 } }, 'a');
   assert.equal(r.directive.step, 'a');
   assert.equal(r.directive.attempt, 1);
-  assert.deepEqual(r.state.vars, { x: 1 });
+  assert.deepEqual(r.state.vars, {});
 });

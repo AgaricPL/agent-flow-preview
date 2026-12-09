@@ -92,14 +92,15 @@ export function firstStage(flow) {
   return resolve(flow, flow.start, { current: null, vars: {}, attempts: {} }, {}).directive;
 }
 
-// Start the flow again at `id` (a new iteration): attempts reset, vars kept.
+// Start the flow again at `id` (a new iteration): attempts and gate vars
+// reset, so no gate passes on the previous iteration's results.
 export function restartAt(flow, state, id) {
-  return resolve(flow, id, { ...state, attempts: {} }, {});
+  return resolve(flow, id, { ...state, vars: {}, attempts: {} }, {});
 }
 
 // Enabled stages on the shortest path from `from` to an end that does not
 // notify (the normal finish), `from` included. Empty when no such path exists.
-export function remainingStages(flow, from) {
+export function remainingStages(flow, from, { includeDisabled = false } = {}) {
   const steps = flow?.steps ?? {};
   if (!steps[from]) return [];
   const prev = new Map([[from, null]]);
@@ -116,7 +117,7 @@ export function remainingStages(flow, from) {
   if (!goal) return [];
   const path = [];
   for (let id = goal; id !== null; id = prev.get(id)) path.unshift(id);
-  return path.filter((id) => steps[id].type === 'stage' && steps[id].enabled !== false);
+  return path.filter((id) => steps[id].type === 'stage' && (includeDisabled || steps[id].enabled !== false));
 }
 
 export function nextStage(flow, state, report) {
