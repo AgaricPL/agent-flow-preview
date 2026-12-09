@@ -5,7 +5,8 @@ tools:
     models: { high: opus, mid: sonnet, low: haiku }
     effort: { high: high }
   cursor:
-    models: { high: inherit, mid: inherit, low: inherit }
+    models: { high: "Grok 4.7", mid: inherit, low: "Composer 2.5" }
+    effort: { high: "Extra High" }
   antigravity:
     models: { high: inherit, mid: inherit, low: inherit }
 

@@ -104,6 +104,14 @@ test('second flow_start reports no reload when agents unchanged', async () => {
 
 test('cursor with inherit models stays on the session and warns', async () => {
   const { tools, tmpProj, env, boardCalls } = setup();
+  mkdirSync(env.AGENTFLOW_HOME, { recursive: true });
+  writeFileSync(join(env.AGENTFLOW_HOME, 'settings.yaml'), [
+    'version: 1',
+    'tools:',
+    '  cursor:',
+    '    models: { high: inherit, mid: inherit, low: inherit }',
+    '',
+  ].join('\n'));
   const r = await tools.flow_start({ title: 'X', project_dir: tmpProj, tool: 'cursor' });
   assert.equal(r.ok, true);
   assert.equal(r.agents_reload_needed, false);
