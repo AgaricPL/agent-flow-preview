@@ -36,10 +36,13 @@ test('Cursor mcp.json and the Claude plugin manifest get the server from one sou
 test('the generator keeps the other fields of the Claude plugin manifest', async () => {
   const tmpRepo = await makeTmpRepo();
   await buildManifests(tmpRepo);
-  const plugin = JSON.parse(await read(tmpRepo, '.claude-plugin/plugin.json'));
+  const before = JSON.parse(await read(realRoot, '.claude-plugin/plugin.json'));
+  const after = JSON.parse(await read(tmpRepo, '.claude-plugin/plugin.json'));
   const pkg = JSON.parse(await read(realRoot, 'package.json'));
-  assert.equal(plugin.name, 'agent-flow-preview');
-  assert.equal(plugin.version, pkg.version);
+  const withoutServers = ({ mcpServers, ...rest }) => rest;
+  assert.deepEqual(withoutServers(after), withoutServers(before));
+  assert.equal(after.name, 'agent-flow-preview');
+  assert.equal(after.version, pkg.version);
 });
 
 // A root .mcp.json is also Claude Code's project MCP config. Anyone who starts Claude Code
