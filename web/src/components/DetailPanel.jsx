@@ -20,6 +20,8 @@ function segSeconds(s, now) {
 function Attempt({ entry, now, showHeading }) {
   const t = sumTotals([entry], now);
   const q = entry.questions || [];
+  // Closed segments of zero length (a call that switched kind at once) add nothing.
+  const segments = (entry.segments || []).filter((s) => !s.endedAt || s.endedAt !== s.startedAt);
   return (
     <div className="dp-attempt">
       {showHeading && (
@@ -36,9 +38,9 @@ function Attempt({ entry, now, showHeading }) {
         {entry.subagent && <><dt>Subagent</dt><dd><code>{entry.subagent}</code></dd></>}
       </dl>
 
-      <Section title="Time segments" empty={!entry.segments?.length}>
+      <Section title="Time segments" empty={!segments.length}>
         <ul className="dp-list">
-          {(entry.segments || []).map((s, i) => (
+          {segments.map((s, i) => (
             <li key={i} className={`seg seg-${s.kind}`}>
               <span className="seg-kind">{SEGMENT_LABEL[s.kind] ?? s.kind}</span>
               <span className="muted">{fmtTime(s.startedAt)}</span>

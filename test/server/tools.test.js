@@ -694,3 +694,36 @@ test('after a long gap a stage reported out of order keeps its work time consist
   assert.equal(totals.total, plan.durationSeconds);
   assert.equal(totals.agent, 60 + 600);
 });
+
+test('a stopped flow cannot be restarted by a new iteration or closed as done', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Stopped', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl'].slice(0, 3));
+  await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  for (let i = 0; i < 2; i++) {
+    await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+    await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  }
+  const r = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+  assert.equal(r.directive.step, 'stop_notify');
+  const it = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
+  assert.equal(it.error, 'flow_stopped');
+  const f = await tools.flow_finish({ run_id: id, status: 'done' });
+  assert.equal(f.error, 'flow_stopped');
+  assert.match(f.message, /failed/);
+  assert.equal(runFile(id).currentStep, 'stop_notify');
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'failed' })).ok, true);
+});
+
+test('iteration refusals point at the way forward', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Msgs', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl']);
+  const r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
+  assert.equal(r.error, 'iteration_in_progress');
+  assert.doesNotMatch(r.message, /\(current\)/);
+  assert.match(r.message, /data\.previous/);
+  const m = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: 'X' });
+  assert.equal(m.error, 'iteration_mismatch');
+  assert.doesNotMatch(m.message, /after the end directive/);
+});

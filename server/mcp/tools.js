@@ -115,6 +115,20 @@ function iterationTag(run, step) {
   return { iteration: run.iteration };
 }
 
+// The flow reached an end that hands control to the user (notify), or the loop guard.
+function stoppedAt(run) {
+  const cur = run.currentStep;
+  if (!cur) return null;
+  const s = run.flowSnapshot?.steps?.[cur];
+  if (s ? s.type === 'end' && s.notify === true : cur === 'loop_guard') return s?.title ?? cur;
+  return null;
+}
+
+function refuseStopped(run) {
+  const title = stoppedAt(run);
+  if (title) throw new ToolError('flow_stopped', `the flow stopped and needs the user (${title}): tell the user why, then call flow_finish with status failed`);
+}
+
 function expectedNext(run) {
   const cur = run.currentStep;
   if (run.status !== 'running' || !cur) return null;
@@ -298,6 +312,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     if (stepType(run, from) !== 'stage') throw new ToolError('no_iterations', 'this flow has no iterate_from stage, so it cannot run iterations');
     run.iterations ??= [];
     if (run.iterations.some((i) => i.name === name)) throw new ToolError('iteration_exists', `iteration ${name} was already started`);
+    refuseStopped(run);
     const cur = run.currentStep;
     const entry = activeEntry(run);
     let directive;
@@ -326,7 +341,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       else run.iterationFrom = from;
     } else {
       const left = pendingStages(run).map((s) => stageLabel(run, s)).join(', ') || 'none';
-      throw new ToolError('iteration_in_progress', `finish iteration ${run.iteration ?? '(current)'} first. Remaining stages: ${left}. Report each with flow_step (done or skipped), then start the next iteration after the end directive.`);
+      const which = run.iteration ? `iteration ${run.iteration}` : 'the current pass';
+      const naming = run.iterations.length ? '' : ' Pass data.previous: {name, branch} then to name the pass already done.';
+      throw new ToolError('iteration_in_progress', `finish ${which} first. Remaining stages: ${left}. Report each with flow_step (done or skipped), then start the next iteration at the end directive.${naming}`);
     }
     const branch = data.branch !== undefined && data.branch !== null ? redact(str(data.branch)).slice(0, 300) : undefined;
     run.iterations.push({ name, startedAt: at, ...(branch ? { branch } : {}) });
@@ -417,7 +434,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     return mutate(input.run_id, (run, at) => {
       const iteration = input.iteration === undefined ? undefined : redact(input.iteration).trim();
       if (iteration !== undefined && iteration !== run.iteration) {
-        throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; start ${iteration} with flow_event type=iteration_start after the end directive`);
+        throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; flow_step iteration must match it. Start ${iteration} with flow_event type=iteration_start`);
       }
       let entry = findEntry(run, input.step);
       if (!entry) entry = deviationEntry(run, input.step, at);
@@ -520,6 +537,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
   const flow_finish = async (input) => {
     mutate(input.run_id, (run, at) => {
+      if (input.status === 'done') refuseStopped(run);
       markIdle(run, activeEntry(run), at);
       // The flow ends at an end directive. A stage still open was never
       // reported: finishing as done would show it, and the stages after it, as

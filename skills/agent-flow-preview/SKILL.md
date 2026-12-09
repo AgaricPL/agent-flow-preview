@@ -62,8 +62,7 @@ For each `directive`:
 Every stage is reported with `flow_step`, even one you did long ago. A `note`
 records progress but does not advance the flow. Each `flow_event` answer
 carries `current_step` and `expected_next` (for example
-`flow_step step=impl`): that is the call the board is waiting for. The board
-counts a gap of more than 10 minutes without any agentflow call as idle.
+`flow_step step=impl`): that is the call the board is waiting for.
 
 What each default stage means:
 
@@ -98,7 +97,7 @@ A, B and C), each one is an iteration with its own stages on the board:
    `type: "iteration_start"` and `data: { "name": "A", "branch": "<branch>" }`.
 2. Run the stages as usual and pass `iteration: "A"` on each `flow_step`.
 3. At the `end` directive, call `iteration_start` for the next one (create
-   its branch first). The answer gives a new `directive`, from
+   its branch first, as in Git preparation). The answer gives a new `directive`, from
    Implementation again.
 4. After the last iteration's `end` directive, Finish.
 
@@ -177,7 +176,7 @@ afterwards.
 
 1. Call `flow_finish` only after the `end` directive, or with status `failed`
    (the flow stopped, or problems remain that block the task) or `aborted`
-   (the user cancelled). Send `run_id`, `status`, `summary` (a few sentences)
+   (the user cancelled). After a `stop`, finish with `failed`. Send `run_id`, `status`, `summary` (a few sentences)
    and `unfixed` (one line per problem left; empty list if none).
    `status: "done"` while a stage is still open is refused with the list of
    remaining stages: report each with `flow_step` (`done` or `skipped`). Only
