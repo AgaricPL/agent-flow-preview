@@ -20,9 +20,10 @@ test('defaults only: plugin flow, models, origins', () => {
   assert.equal(c.files.length, 2);
 });
 
-test('other tools default to inherit', () => {
+test('cursor defaults set high and low models', () => {
   const c = loadConfig({ ...base, tool: 'cursor', projectDir: fixture('home-empty'), env: empty });
-  assert.deepEqual([c.models.high, c.models.mid, c.models.low], ['inherit', 'inherit', 'inherit']);
+  assert.deepEqual([c.models.high, c.models.mid, c.models.low], ['Grok 4.7', 'inherit', 'Composer 2.5']);
+  assert.equal(c.models.effort.high, 'Extra High');
 });
 
 test('project layer overrides stage tier, origins recorded', () => {
