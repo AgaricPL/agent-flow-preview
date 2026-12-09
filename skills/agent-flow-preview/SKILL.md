@@ -56,8 +56,8 @@ For each `directive`:
   - `iteration`: the iteration name, when the run has iterations.
 - Follow the returned `directive`. The server chooses the stages.
 - If the response has `stop`, tell the user why the flow stopped, then Finish.
-- `kind: "end"`: start the next iteration if one is planned (see
-  Iterations), otherwise Finish.
+- `kind: "end"` without `stop`: start the next iteration if one is
+  planned (see Iterations), otherwise Finish.
 
 Every stage is reported with `flow_step`, even one you did long ago. A `note`
 records progress but does not advance the flow. Each `flow_event` answer

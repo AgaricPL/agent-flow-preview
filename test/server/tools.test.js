@@ -708,6 +708,9 @@ test('a stopped flow cannot be restarted by a new iteration or closed as done', 
   assert.equal(r.directive.step, 'stop_notify');
   const it = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
   assert.equal(it.error, 'flow_stopped');
+  const st = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
+  assert.equal(st.error, 'flow_stopped');
+  assert.equal((await tools.flow_status({ run_id: id })).expected_next, 'flow_finish status=failed');
   const f = await tools.flow_finish({ run_id: id, status: 'done' });
   assert.equal(f.error, 'flow_stopped');
   assert.match(f.message, /failed/);
@@ -726,4 +729,5 @@ test('iteration refusals point at the way forward', async () => {
   const m = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: 'X' });
   assert.equal(m.error, 'iteration_mismatch');
   assert.doesNotMatch(m.message, /after the end directive/);
+  assert.equal((await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: '  ' })).error, 'invalid_input');
 });

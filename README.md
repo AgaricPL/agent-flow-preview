@@ -145,6 +145,9 @@ under Log.
   `skipped`); `failed` and `aborted` still close the run at once. With
   `remaining: "unreported"` (or `"skipped"`) the open stage and the rest of
   the flow are marked that way on the board, never as done.
+- After a stop (`Stopped — needs you`), `flow_step`, `iteration_start` and
+  `flow_finish` with `done` are refused (`flow_stopped`): the agent tells
+  you why and finishes with `failed`. Continue in a new run.
 - Every `flow_event` answer (including `note` and `deviation`) carries
   `current_step`, `step_started_at` and `expected_next`, for example
   `flow_step step=impl`. A note on a stage open longer than

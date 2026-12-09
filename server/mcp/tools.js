@@ -62,7 +62,7 @@ export const descriptions = {
   flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage. directive.subagent names a subagent on the model tier of the stage that you may delegate to when it helps; otherwise do the stage yourself.',
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why and stop.',
   flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
-  flow_finish: 'Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set. Send run_id, status, summary and unfixed (problems left). Returns board_url.',
+  flow_finish: 'Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set; after a stop (flow_stopped) finish with failed. Send run_id, status, summary and unfixed (problems left). Returns board_url.',
   flow_status: 'Get the current stage, expected_next, pending stages and per-stage times of a run. Call it first after the context was summarized or a session resumed. Send run_id.',
 };
 
@@ -132,6 +132,7 @@ function refuseStopped(run) {
 function expectedNext(run) {
   const cur = run.currentStep;
   if (run.status !== 'running' || !cur) return null;
+  if (stoppedAt(run)) return 'flow_finish status=failed';
   if (stepType(run, cur) !== 'stage') return 'flow_finish';
   const it = run.iteration && /\s/.test(run.iteration) ? JSON.stringify(run.iteration) : run.iteration;
   return `flow_step step=${cur}${it ? ` iteration=${it}` : ''}`;
@@ -432,7 +433,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
   const flow_step = async (input) => {
     return mutate(input.run_id, (run, at) => {
+      refuseStopped(run);
       const iteration = input.iteration === undefined ? undefined : redact(input.iteration).trim();
+      if (iteration === '') throw new ToolError('invalid_input', 'iteration must not be blank');
       if (iteration !== undefined && iteration !== run.iteration) {
         throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; flow_step iteration must match it. Start ${iteration} with flow_event type=iteration_start`);
       }
