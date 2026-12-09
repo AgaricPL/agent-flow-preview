@@ -25,7 +25,7 @@ function Attempt({ entry, now, showHeading }) {
       {showHeading && (
         <h3 className="dp-attempt-title">
           <span className={`status-icon s-${entry.status}`}>{STATUS_ICON[entry.status] ?? '○'}</span>
-          Attempt {entry.attempt ?? 1} · {entry.status}
+          {entry.iteration ? `${entry.iteration} · ` : ''}Attempt {entry.attempt ?? 1} · {entry.status}
         </h3>
       )}
       <dl className="dp-kv">
@@ -127,7 +127,7 @@ function RunRollup({ run }) {
             <li key={`${s.id}-${i}`}>
               <span className={`status-icon s-${s.status}`}>{STATUS_ICON[s.status] ?? '○'}</span>
               {' '}{s.title ?? s.id}
-              <span className="muted"> · {s.status}</span>
+              <span className="muted">{s.iteration ? ` · ${s.iteration}` : ''} · {s.status}</span>
               {s.summary && <div>{s.summary}</div>}
               {s.files?.length > 0 && (
                 <div className="muted">{s.files.map((f) => `${f.change} ${f.path}`).join(', ')}</div>
@@ -164,6 +164,9 @@ export default function DetailPanel({ run, stepId, now, onClose }) {
         {def?.enabled === false && <p className="muted">This stage is disabled in the flow and is skipped.</p>}
         {entries.length === 0 && def?.enabled !== false && <p className="muted">Not reached yet.</p>}
         {def?.type === 'end' && entries.length > 0 && <RunRollup run={run} />}
+        {entries.some((e) => e.status === 'unreported') && (
+          <p className="muted">The run finished before this stage was reported with flow_step.</p>
+        )}
         {def?.type !== 'end' && [...entries].reverse().map((e, i) => (
           <Attempt key={entries.length - i} entry={e} now={now} showHeading={entries.length > 1} />
         ))}

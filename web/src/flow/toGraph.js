@@ -2,12 +2,12 @@
 // can be tested with node:test. Positions are filled in later by layout.js.
 
 const round1 = (n) => Math.round(n * 10) / 10;
-const KINDS = ['agent', 'waiting_answer', 'waiting_approval'];
+const KINDS = ['agent', 'waiting_answer', 'waiting_approval', 'idle'];
 
 // Sum time segments of one or more step entries. Open segments count up to
 // `now` when it is given, otherwise they are ignored.
 export function sumTotals(entries, now) {
-  const sums = { agent: 0, waiting_answer: 0, waiting_approval: 0 };
+  const sums = { agent: 0, waiting_answer: 0, waiting_approval: 0, idle: 0 };
   for (const e of entries) {
     for (const s of e.segments || []) {
       if (!KINDS.includes(s.kind)) continue;
@@ -21,7 +21,8 @@ export function sumTotals(entries, now) {
     agent: round1(sums.agent),
     waiting_answer: round1(sums.waiting_answer),
     waiting_approval: round1(sums.waiting_approval),
-    total: round1(sums.agent + sums.waiting_answer + sums.waiting_approval),
+    idle: round1(sums.idle),
+    total: round1(sums.agent + sums.waiting_answer + sums.waiting_approval + sums.idle),
   };
 }
 
@@ -156,6 +157,7 @@ export function toGraph(run, { now, hideDisabled = false } = {}) {
   const index = new Map(edges.map((e) => [e.id, e]));
   let lastPath = null;
   for (let i = 1; i < entries.length; i++) {
+    if (entries[i - 1].status === 'unreported') continue; // never left an unreported stage
     const p = pathBetween(steps, entries[i - 1], entries[i].id);
     lastPath = p;
     for (const eid of p || []) index.get(eid).data.taken = true;

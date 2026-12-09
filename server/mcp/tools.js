@@ -5,7 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { agentflowHome, toolDirs } from '../paths.js';
 import { loadConfig } from '../config/load.js';
-import { initialState, firstStage, nextStage } from '../flow/engine.js';
+import { initialState, firstStage, nextStage, restartAt, remainingStages } from '../flow/engine.js';
 import { RunStore } from '../runs/store.js';
 import { startSegment, endOpenSegment, stepTotals } from '../runs/segments.js';
 import { redact } from '../redact.js';
@@ -16,6 +16,7 @@ import { pushJournal, appendRunLog } from '../runs/journal.js';
 
 const STEP_ID = z.string().min(1).max(100);
 const RUN_ID = z.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
+const ITERATION = z.string().min(1).max(100);
 
 export const schemas = {
   flow_start: {
@@ -36,18 +37,21 @@ export const schemas = {
       .describe('Files touched: [{path, change: added|modified|deleted}]'),
     commands: z.array(z.string().max(2000)).max(200).optional().describe('Short shell commands run in this stage'),
     model_used: z.string().max(100).optional().describe('Model that actually ran the stage, if known'),
+    iteration: ITERATION.optional().describe('Iteration this stage belongs to, when the run has several (flow_event iteration_start); refused if it is not the active one'),
   },
   flow_event: {
     run_id: RUN_ID,
-    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation']),
+    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation', 'iteration_start']),
     data: z.record(z.string(), z.unknown()).optional()
-      .describe('question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}'),
+      .describe('question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}; iteration_start: {name, branch}'),
   },
   flow_finish: {
     run_id: RUN_ID,
     status: z.enum(['done', 'aborted', 'failed']),
     summary: z.string().max(20000).optional().describe('Final summary of the run'),
     unfixed: z.array(z.string().max(2000)).max(200).optional().describe('Problems left unfixed'),
+    remaining: z.enum(['skipped', 'unreported']).optional()
+      .describe('Only when stages were never reported: mark the open stage and the rest of the flow with this status instead of refusing status done'),
   },
   flow_status: {
     run_id: RUN_ID,
@@ -56,10 +60,10 @@ export const schemas = {
 
 export const descriptions = {
   flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.',
-  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known. Follow the returned directive; if stop is present, tell the user why and stop.',
-  flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason).',
-  flow_finish: 'Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.',
-  flow_status: 'Get the current stage and per-stage times of a run, e.g. after resuming a session. Send run_id.',
+  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why and stop.',
+  flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
+  flow_finish: 'Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set. Send run_id, status, summary and unfixed (problems left). Returns board_url.',
+  flow_status: 'Get the current stage, expected_next, pending stages and per-stage times of a run. Call it first after the context was summarized or a session resumed. Send run_id.',
 };
 
 const redactVars = (vars) => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, redact(v)]));
@@ -94,6 +98,25 @@ function adjustDirective(d, run) {
   return configuredModel(run, d.tier) === 'session' && d.subagent ? { ...d, subagent: null } : d;
 }
 
+const DEFAULT_IDLE_MINUTES = 10;
+const DEFAULT_STALE_MINUTES = 30;
+const stepType = (run, id) => run.flowSnapshot?.steps?.[id]?.type;
+const stageLabel = (run, id) => `${id} (${run.flowSnapshot?.steps?.[id]?.title ?? id})`;
+const iterationTag = (run) => (run.iteration ? { iteration: run.iteration } : {});
+
+function expectedNext(run) {
+  const cur = run.currentStep;
+  if (run.status !== 'running' || !cur) return null;
+  if (stepType(run, cur) !== 'stage') return 'flow_finish';
+  return `flow_step step=${cur}${run.iteration ? ` iteration=${run.iteration}` : ''}`;
+}
+
+// Stages still to report from the current one, the current one included.
+function pendingStages(run) {
+  const cur = run.currentStep;
+  return run.status === 'running' && stepType(run, cur) === 'stage' ? remainingStages(run.flowSnapshot, cur) : [];
+}
+
 const emptyLists = () => ({ segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [] });
 
 function openStepEntry(run, d, at) {
@@ -106,6 +129,7 @@ function openStepEntry(run, d, at) {
     modelConfigured: configuredModel(run, d.tier),
     attempt: d.attempt,
     startedAt: at,
+    ...iterationTag(run),
     ...emptyLists(),
   };
   startSegment(entry, 'agent', undefined, at);
@@ -133,6 +157,7 @@ function deviationEntry(run, step, at) {
   const entry = {
     id: step, title: s?.title ?? step, status: 'running', tier: s?.tier ?? 'inherit', subagent: null,
     modelConfigured: 'session', attempt: Math.max(1, run.engine?.attempts?.[step] ?? 0), startedAt: at,
+    ...iterationTag(run),
     ...emptyLists(),
   };
   const active = activeEntry(run);
@@ -157,6 +182,22 @@ function deviationEntry(run, step, at) {
   }
   run.steps.push(entry);
   return entry;
+}
+
+// A gap longer than the idle limit between two calls of a run: the first
+// `limit` minutes stay agent time, the rest of the gap is idle (the agent was
+// most likely waiting for the user between turns).
+function markIdle(run, at) {
+  const limit = (run.idleMinutes ?? DEFAULT_IDLE_MINUTES) * 60000;
+  const last = Date.parse(run.lastCallAt ?? run.updatedAt);
+  const now = Date.parse(at);
+  if (!limit || !Number.isFinite(last) || now - last <= limit) return;
+  const entry = activeEntry(run);
+  const open = entry?.segments.find((s) => !s.endedAt);
+  if (open?.kind !== 'agent') return;
+  const from = new Date(Math.max(last + limit, Date.parse(open.startedAt))).toISOString();
+  open.endedAt = from;
+  entry.segments.push({ kind: 'idle', startedAt: from, endedAt: at }, { kind: 'agent', startedAt: at });
 }
 
 function wrap(name, fn) {
@@ -210,14 +251,61 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   }
 
   // Load a running run and apply fn under update; finished runs are refused.
-  function mutate(runId, fn, { allowFinished = false } = {}) {
+  function mutate(runId, fn) {
     const [project, id] = parseRunId(runId);
     let out;
     store.update(project, id, (run) => {
-      if (!allowFinished && run.status !== 'running') throw new ToolError('run_finished', `run already finished (${run.status})`);
+      if (run.status !== 'running') throw new ToolError('run_finished', `run already finished (${run.status})`);
+      const at = iso();
+      markIdle(run, at);
       out = fn(run);
+      run.lastCallAt = at;
     });
     return out;
+  }
+
+  // Sent back with every flow_event so the agent always knows where the flow stands.
+  function reminder(run, at, type) {
+    const entry = activeEntry(run);
+    const out = { current_step: run.currentStep, step_started_at: entry?.startedAt ?? null, expected_next: expectedNext(run) };
+    if (run.iteration) out.iteration = run.iteration;
+    const stale = (run.staleMinutes ?? DEFAULT_STALE_MINUTES) * 60000;
+    if ((type === 'note' || type === 'deviation') && entry && Date.parse(at) - Date.parse(entry.startedAt) > stale) {
+      const minutes = Math.round((Date.parse(at) - Date.parse(entry.startedAt)) / 60000);
+      out.warning = `note does not advance the flow: ${run.currentStep} has been open for ${minutes} min. Report it with ${out.expected_next} once it is done.`;
+    }
+    return out;
+  }
+
+  function startIteration(run, data, at, str) {
+    const name = redact(str(data.name)).trim().slice(0, 100);
+    if (!name) throw new ToolError('invalid_input', 'iteration_start needs data.name');
+    const from = run.flowSnapshot?.iterate_from;
+    if (stepType(run, from) !== 'stage') throw new ToolError('no_iterations', 'this flow has no iterate_from stage, so it cannot run iterations');
+    run.iterations ??= [];
+    if (run.iterations.some((i) => i.name === name)) throw new ToolError('iteration_exists', `iteration ${name} was already started`);
+    const cur = run.currentStep;
+    const entry = activeEntry(run);
+    let directive;
+    if (stepType(run, cur) === 'end') {
+      run.iteration = name;
+      const res = restartAt(run.flowSnapshot, run.engine, from);
+      run.engine = res.state;
+      directive = adjustDirective(res.directive, run);
+      if (directive.kind === 'stage') openStepEntry(run, directive, at);
+      else run.currentStep = directive.step;
+    } else if (!run.iterations.length && entry && pendingStages(run).includes(from)) {
+      // First iteration, before or at iterate_from: stages from now on carry its name.
+      run.iteration = name;
+      if (cur === from) entry.iteration = name;
+    } else {
+      const left = pendingStages(run).map((s) => stageLabel(run, s)).join(', ');
+      throw new ToolError('iteration_in_progress', `finish iteration ${run.iteration ?? '(current)'} first. Remaining stages: ${left}. Report each with flow_step (done or skipped), then start the next iteration after the end directive.`);
+    }
+    const branch = data.branch !== undefined && data.branch !== null ? redact(str(data.branch)).slice(0, 300) : undefined;
+    run.iterations.push({ name, startedAt: at, ...(branch ? { branch } : {}) });
+    remember(run, { at, kind: 'iteration_start', step: run.currentStep, text: branch ? `${name} (${branch})` : name });
+    return { ok: true, ...(directive ? { directive } : {}), ...reminder(run, at) };
   }
 
   const flow_start = async (input) => {
@@ -270,7 +358,11 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
     const at = iso();
     let directive;
+    const opts = cfg.settings?.options ?? {};
     store.update(created.project, created.id, (run) => {
+      run.idleMinutes = Number.isInteger(opts.idle_minutes) ? opts.idle_minutes : DEFAULT_IDLE_MINUTES;
+      run.staleMinutes = Number.isInteger(opts.stale_after_minutes) ? opts.stale_after_minutes : DEFAULT_STALE_MINUTES;
+      run.lastCallAt = at;
       run.models = { high: cfg.models.high, mid: cfg.models.mid, low: cfg.models.low };
       run.agentsLoaded = agentsLoaded;
       if (task !== undefined) run.task = redact(task);
@@ -298,6 +390,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   const flow_step = async (input) => {
     const at = iso();
     return mutate(input.run_id, (run) => {
+      if (input.iteration !== undefined && input.iteration !== run.iteration) {
+        throw new ToolError('iteration_mismatch', `the active iteration is ${run.iteration ?? 'none'}; start ${input.iteration} with flow_event type=iteration_start after the end directive`);
+      }
       let entry = findEntry(run, input.step);
       if (!entry) entry = deviationEntry(run, input.step, at);
       endOpenSegment(entry, at);
@@ -311,6 +406,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
       const report = { step: input.step, status: input.status, durationSeconds: entry.durationSeconds };
       if (input.vars) report.vars = redactVars(input.vars);
+      if (report.vars) entry.vars = report.vars;
       const res = nextStage(run.flowSnapshot, run.engine, report);
       run.engine = res.state;
       entry.gateDecisions.push(...res.gateDecisions);
@@ -327,6 +423,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         run.steps.push({
           id: directive.step, title: directive.title, status: directive.notify ? 'stopped' : 'done',
           startedAt: at, endedAt: at, durationSeconds: 0,
+          ...iterationTag(run),
           ...emptyLists(),
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
@@ -346,18 +443,19 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const list = (arr, single) => (Array.isArray(arr) ? arr.map(str) : single !== undefined ? [str(single)] : []);
     return mutate(input.run_id, (run) => {
       const entry = activeEntry(run);
+      if (input.type === 'iteration_start') return startIteration(run, data, at, str);
       if (input.type === 'deviation') {
         const reason = redact(str(data.reason ?? data.text));
         run.deviations.push({ at, step: run.currentStep, reason });
         remember(run, { at, kind: 'deviation', step: run.currentStep, text: reason });
-        return { ok: true };
+        return { ok: true, ...reminder(run, at, input.type) };
       }
       if (input.type === 'note') {
         const note = { at, text: redact(str(data.text ?? data.note)) };
         if (entry) (entry.notes ??= []).push(note);
         else (run.notes ??= []).push(note);
         remember(run, { at, kind: 'note', step: run.currentStep, text: note.text });
-        return { ok: true };
+        return { ok: true, ...reminder(run, at, input.type) };
       }
       if (!entry) throw new ToolError('no_active_step', 'no stage is running in this run');
       if (input.type === 'question') {
@@ -389,19 +487,38 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         : input.type === 'answer' ? redact(answered)
           : input.type === 'approval_wait' || input.type === 'approval_done' ? redact(str(data.command)) : '';
       remember(run, { at, kind: input.type, step: run.currentStep, ...(text ? { text } : {}) });
-      return { ok: true };
+      return { ok: true, ...reminder(run, at, input.type) };
     });
   };
 
   const flow_finish = async (input) => {
     const at = iso();
     mutate(input.run_id, (run) => {
+      // The flow ends at an end directive. A stage still open was never
+      // reported: finishing as done would show it, and the stages after it, as
+      // done when nobody said so.
+      const pending = pendingStages(run);
+      if (pending.length && input.status === 'done' && !input.remaining) {
+        const [cur, ...rest] = pending;
+        throw new ToolError('flow_incomplete', `the flow is not finished: the current stage ${stageLabel(run, cur)} was not reported. `
+          + `Remaining stages: ${rest.length ? rest.map((s) => stageLabel(run, s)).join(', ') : 'none'}. `
+          + 'Report each with flow_step (done or skipped), or finish with status failed/aborted.');
+      }
+      const closeAs = pending.length && input.remaining ? input.remaining : input.status;
       for (const s of run.steps) {
         if (s.status !== 'running') continue;
         endOpenSegment(s, at);
-        s.status = input.status;
+        s.status = closeAs;
         s.endedAt = at;
         s.durationSeconds = round1((Date.parse(at) - Date.parse(s.startedAt)) / 1000);
+      }
+      if (input.remaining) {
+        for (const id of pending.slice(1)) {
+          run.steps.push({
+            id, title: run.flowSnapshot.steps[id].title, status: input.remaining,
+            startedAt: at, endedAt: at, durationSeconds: 0, ...iterationTag(run), ...emptyLists(),
+          });
+        }
       }
       run.status = input.status;
       run.currentStep = null;
@@ -419,11 +536,23 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const [project, id] = parseRunId(input.run_id);
     const run = store.get(project, id);
     if (!run) throw new ToolError('unknown_run', `unknown run: ${input.run_id}`);
+    // Latest status of every stage, in the active iteration when there is one.
+    const scope = run.steps.filter((s) => !s.iteration || !run.iteration || s.iteration === run.iteration);
+    const latest = new Map(scope.map((s) => [s.id, s.status]));
+    const stages = Object.entries(run.flowSnapshot?.steps ?? {})
+      .filter(([, s]) => s.type === 'stage')
+      .map(([step, s]) => ({ step, title: s.title, status: s.enabled === false ? 'disabled' : (latest.get(step) ?? 'pending') }));
     return {
       ok: true,
       status: run.status,
       current: run.currentStep,
-      steps: run.steps.map((s) => ({ step: s.id, status: s.status, attempt: s.attempt, totals: stepTotals(s) })),
+      ...(run.iteration ? { iteration: run.iteration } : {}),
+      expected_next: expectedNext(run),
+      pending: pendingStages(run),
+      stages,
+      steps: run.steps.map((s) => ({
+        step: s.id, status: s.status, attempt: s.attempt, ...(s.iteration ? { iteration: s.iteration } : {}), totals: stepTotals(s),
+      })),
     };
   };
 

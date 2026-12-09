@@ -44152,6 +44152,9 @@ function validateFlow(doc, sourceText) {
   const exists = (id) => Object.prototype.hasOwnProperty.call(steps, id);
   const edgesOf = (s) => s.type === "stage" ? [["next", s.next]] : s.type === "gate" ? [["yes", s.yes], ["no", s.no]] : [];
   if (!exists(doc.start)) add(errors, `unknown step '${doc.start}' in start`, ["start"]);
+  if (doc.iterate_from !== void 0 && steps[doc.iterate_from]?.type !== "stage") {
+    add(errors, `iterate_from must name a stage, got '${doc.iterate_from}'`, ["iterate_from"]);
+  }
   for (const id of ids) {
     const s = steps[id];
     for (const [field, target] of edgesOf(s)) {
@@ -44431,6 +44434,34 @@ function initialState(flow) {
 function firstStage(flow) {
   return resolve(flow, flow.start, { current: null, vars: {}, attempts: {} }, {}).directive;
 }
+function restartAt(flow, state, id) {
+  return resolve(flow, id, { ...state, attempts: {} }, {});
+}
+function remainingStages(flow, from) {
+  const steps = flow?.steps ?? {};
+  if (!steps[from]) return [];
+  const prev = /* @__PURE__ */ new Map([[from, null]]);
+  const queue = [from];
+  let goal = null;
+  while (queue.length && !goal) {
+    const id = queue.shift();
+    const s = steps[id];
+    if (s.type === "end") {
+      if (s.notify !== true) goal = id;
+      continue;
+    }
+    for (const n of s.type === "gate" ? [s.yes, s.no] : [s.next]) {
+      if (steps[n] && !prev.has(n)) {
+        prev.set(n, id);
+        queue.push(n);
+      }
+    }
+  }
+  if (!goal) return [];
+  const path10 = [];
+  for (let id = goal; id !== null; id = prev.get(id)) path10.unshift(id);
+  return path10.filter((id) => steps[id].type === "stage" && steps[id].enabled !== false);
+}
 function nextStage(flow, state, report) {
   const vars = { ...state.vars, ...report.vars ?? {} };
   const reported = flow.steps[report.step];
@@ -44619,7 +44650,7 @@ var RunStore = class {
 };
 
 // server/runs/segments.js
-var KINDS = ["agent", "waiting_answer", "waiting_approval"];
+var KINDS = ["agent", "waiting_answer", "waiting_approval", "idle"];
 var nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
 function endOpenSegment(step, at = nowIso()) {
   const open2 = (step.segments || []).find((s) => !s.endedAt);
@@ -44636,7 +44667,7 @@ function startSegment(step, kind, detail, at = nowIso()) {
 }
 var round1 = (n) => Math.round(n * 10) / 10;
 function stepTotals(step) {
-  const sums = { agent: 0, waiting_answer: 0, waiting_approval: 0 };
+  const sums = { agent: 0, waiting_answer: 0, waiting_approval: 0, idle: 0 };
   for (const s of step.segments || []) {
     if (!s.endedAt || !(s.kind in sums)) continue;
     sums[s.kind] += (Date.parse(s.endedAt) - Date.parse(s.startedAt)) / 1e3;
@@ -44644,9 +44675,10 @@ function stepTotals(step) {
   const out = {
     agent: round1(sums.agent),
     waiting_answer: round1(sums.waiting_answer),
-    waiting_approval: round1(sums.waiting_approval)
+    waiting_approval: round1(sums.waiting_approval),
+    idle: round1(sums.idle)
   };
-  out.total = round1(sums.agent + sums.waiting_answer + sums.waiting_approval);
+  out.total = round1(sums.agent + sums.waiting_answer + sums.waiting_approval + sums.idle);
   return out;
 }
 
@@ -44909,6 +44941,7 @@ function appendRunLog(file2, line) {
 // server/mcp/tools.js
 var STEP_ID = external_exports.string().min(1).max(100);
 var RUN_ID = external_exports.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
+var ITERATION = external_exports.string().min(1).max(100);
 var schemas = {
   flow_start: {
     skill: external_exports.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default("agent-flow-preview").describe("Flow skill name (default agent-flow-preview)"),
@@ -44925,18 +44958,20 @@ var schemas = {
     summary: external_exports.string().max(2e4).optional().describe("One or two sentences on what the stage did"),
     files: external_exports.array(external_exports.object({ path: external_exports.string().max(4096), change: external_exports.string().max(50) })).max(1e3).optional().describe("Files touched: [{path, change: added|modified|deleted}]"),
     commands: external_exports.array(external_exports.string().max(2e3)).max(200).optional().describe("Short shell commands run in this stage"),
-    model_used: external_exports.string().max(100).optional().describe("Model that actually ran the stage, if known")
+    model_used: external_exports.string().max(100).optional().describe("Model that actually ran the stage, if known"),
+    iteration: ITERATION.optional().describe("Iteration this stage belongs to, when the run has several (flow_event iteration_start); refused if it is not the active one")
   },
   flow_event: {
     run_id: RUN_ID,
-    type: external_exports.enum(["question", "answer", "approval_wait", "approval_done", "note", "deviation"]),
-    data: external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe("question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}")
+    type: external_exports.enum(["question", "answer", "approval_wait", "approval_done", "note", "deviation", "iteration_start"]),
+    data: external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe("question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}; iteration_start: {name, branch}")
   },
   flow_finish: {
     run_id: RUN_ID,
     status: external_exports.enum(["done", "aborted", "failed"]),
     summary: external_exports.string().max(2e4).optional().describe("Final summary of the run"),
-    unfixed: external_exports.array(external_exports.string().max(2e3)).max(200).optional().describe("Problems left unfixed")
+    unfixed: external_exports.array(external_exports.string().max(2e3)).max(200).optional().describe("Problems left unfixed"),
+    remaining: external_exports.enum(["skipped", "unreported"]).optional().describe("Only when stages were never reported: mark the open stage and the rest of the flow with this status instead of refusing status done")
   },
   flow_status: {
     run_id: RUN_ID
@@ -44944,10 +44979,10 @@ var schemas = {
 };
 var descriptions = {
   flow_start: "Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage: if directive.subagent is set, run that subagent with the stage title and instructions; otherwise do it yourself.",
-  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known. Follow the returned directive; if stop is present, tell the user why and stop.',
-  flow_event: "Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason).",
-  flow_finish: "Close the run at the end. Send run_id, status (done/aborted/failed), summary and unfixed (problems left). Returns board_url.",
-  flow_status: "Get the current stage and per-stage times of a run, e.g. after resuming a session. Send run_id."
+  flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why and stop.',
+  flow_event: "Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.",
+  flow_finish: "Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set. Send run_id, status, summary and unfixed (problems left). Returns board_url.",
+  flow_status: "Get the current stage, expected_next, pending stages and per-stage times of a run. Call it first after the context was summarized or a session resumed. Send run_id."
 };
 var redactVars = (vars) => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, redact(v)]));
 var round12 = (n) => Math.round(n * 10) / 10;
@@ -44979,6 +45014,21 @@ function adjustDirective(d, run) {
   if (d.kind !== "stage") return d;
   return configuredModel(run, d.tier) === "session" && d.subagent ? { ...d, subagent: null } : d;
 }
+var DEFAULT_IDLE_MINUTES = 10;
+var DEFAULT_STALE_MINUTES = 30;
+var stepType = (run, id) => run.flowSnapshot?.steps?.[id]?.type;
+var stageLabel = (run, id) => `${id} (${run.flowSnapshot?.steps?.[id]?.title ?? id})`;
+var iterationTag = (run) => run.iteration ? { iteration: run.iteration } : {};
+function expectedNext(run) {
+  const cur = run.currentStep;
+  if (run.status !== "running" || !cur) return null;
+  if (stepType(run, cur) !== "stage") return "flow_finish";
+  return `flow_step step=${cur}${run.iteration ? ` iteration=${run.iteration}` : ""}`;
+}
+function pendingStages(run) {
+  const cur = run.currentStep;
+  return run.status === "running" && stepType(run, cur) === "stage" ? remainingStages(run.flowSnapshot, cur) : [];
+}
 var emptyLists = () => ({ segments: [], files: [], commands: [], questions: [], approvals: [], gateDecisions: [] });
 function openStepEntry(run, d, at) {
   const entry = {
@@ -44990,6 +45040,7 @@ function openStepEntry(run, d, at) {
     modelConfigured: configuredModel(run, d.tier),
     attempt: d.attempt,
     startedAt: at,
+    ...iterationTag(run),
     ...emptyLists()
   };
   startSegment(entry, "agent", void 0, at);
@@ -45017,6 +45068,7 @@ function deviationEntry(run, step, at) {
     modelConfigured: "session",
     attempt: Math.max(1, run.engine?.attempts?.[step] ?? 0),
     startedAt: at,
+    ...iterationTag(run),
     ...emptyLists()
   };
   const active = activeEntry(run);
@@ -45041,6 +45093,18 @@ function deviationEntry(run, step, at) {
   }
   run.steps.push(entry);
   return entry;
+}
+function markIdle(run, at) {
+  const limit = (run.idleMinutes ?? DEFAULT_IDLE_MINUTES) * 6e4;
+  const last = Date.parse(run.lastCallAt ?? run.updatedAt);
+  const now = Date.parse(at);
+  if (!limit || !Number.isFinite(last) || now - last <= limit) return;
+  const entry = activeEntry(run);
+  const open2 = entry?.segments.find((s) => !s.endedAt);
+  if (open2?.kind !== "agent") return;
+  const from = new Date(Math.max(last + limit, Date.parse(open2.startedAt))).toISOString();
+  open2.endedAt = from;
+  entry.segments.push({ kind: "idle", startedAt: from, endedAt: at }, { kind: "agent", startedAt: at });
 }
 function wrap(name, fn) {
   const schema = external_exports.object(schemas[name]);
@@ -45098,14 +45162,57 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       return board?.url ?? null;
     }
   }
-  function mutate(runId, fn, { allowFinished = false } = {}) {
+  function mutate(runId, fn) {
     const [project, id] = parseRunId(runId);
     let out;
     store.update(project, id, (run) => {
-      if (!allowFinished && run.status !== "running") throw new ToolError("run_finished", `run already finished (${run.status})`);
+      if (run.status !== "running") throw new ToolError("run_finished", `run already finished (${run.status})`);
+      const at = iso();
+      markIdle(run, at);
       out = fn(run);
+      run.lastCallAt = at;
     });
     return out;
+  }
+  function reminder(run, at, type) {
+    const entry = activeEntry(run);
+    const out = { current_step: run.currentStep, step_started_at: entry?.startedAt ?? null, expected_next: expectedNext(run) };
+    if (run.iteration) out.iteration = run.iteration;
+    const stale = (run.staleMinutes ?? DEFAULT_STALE_MINUTES) * 6e4;
+    if ((type === "note" || type === "deviation") && entry && Date.parse(at) - Date.parse(entry.startedAt) > stale) {
+      const minutes = Math.round((Date.parse(at) - Date.parse(entry.startedAt)) / 6e4);
+      out.warning = `note does not advance the flow: ${run.currentStep} has been open for ${minutes} min. Report it with ${out.expected_next} once it is done.`;
+    }
+    return out;
+  }
+  function startIteration(run, data, at, str) {
+    const name = redact(str(data.name)).trim().slice(0, 100);
+    if (!name) throw new ToolError("invalid_input", "iteration_start needs data.name");
+    const from = run.flowSnapshot?.iterate_from;
+    if (stepType(run, from) !== "stage") throw new ToolError("no_iterations", "this flow has no iterate_from stage, so it cannot run iterations");
+    run.iterations ??= [];
+    if (run.iterations.some((i) => i.name === name)) throw new ToolError("iteration_exists", `iteration ${name} was already started`);
+    const cur = run.currentStep;
+    const entry = activeEntry(run);
+    let directive;
+    if (stepType(run, cur) === "end") {
+      run.iteration = name;
+      const res = restartAt(run.flowSnapshot, run.engine, from);
+      run.engine = res.state;
+      directive = adjustDirective(res.directive, run);
+      if (directive.kind === "stage") openStepEntry(run, directive, at);
+      else run.currentStep = directive.step;
+    } else if (!run.iterations.length && entry && pendingStages(run).includes(from)) {
+      run.iteration = name;
+      if (cur === from) entry.iteration = name;
+    } else {
+      const left = pendingStages(run).map((s) => stageLabel(run, s)).join(", ");
+      throw new ToolError("iteration_in_progress", `finish iteration ${run.iteration ?? "(current)"} first. Remaining stages: ${left}. Report each with flow_step (done or skipped), then start the next iteration after the end directive.`);
+    }
+    const branch = data.branch !== void 0 && data.branch !== null ? redact(str(data.branch)).slice(0, 300) : void 0;
+    run.iterations.push({ name, startedAt: at, ...branch ? { branch } : {} });
+    remember(run, { at, kind: "iteration_start", step: run.currentStep, text: branch ? `${name} (${branch})` : name });
+    return { ok: true, ...directive ? { directive } : {}, ...reminder(run, at) };
   }
   const flow_start = async (input2) => {
     const { skill, project_dir: projectDir, tool, task } = input2;
@@ -45153,7 +45260,11 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
     const at = iso();
     let directive;
+    const opts = cfg.settings?.options ?? {};
     store.update(created.project, created.id, (run) => {
+      run.idleMinutes = Number.isInteger(opts.idle_minutes) ? opts.idle_minutes : DEFAULT_IDLE_MINUTES;
+      run.staleMinutes = Number.isInteger(opts.stale_after_minutes) ? opts.stale_after_minutes : DEFAULT_STALE_MINUTES;
+      run.lastCallAt = at;
       run.models = { high: cfg.models.high, mid: cfg.models.mid, low: cfg.models.low };
       run.agentsLoaded = agentsLoaded;
       if (task !== void 0) run.task = redact(task);
@@ -45179,6 +45290,9 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
   const flow_step = async (input2) => {
     const at = iso();
     return mutate(input2.run_id, (run) => {
+      if (input2.iteration !== void 0 && input2.iteration !== run.iteration) {
+        throw new ToolError("iteration_mismatch", `the active iteration is ${run.iteration ?? "none"}; start ${input2.iteration} with flow_event type=iteration_start after the end directive`);
+      }
       let entry = findEntry(run, input2.step);
       if (!entry) entry = deviationEntry(run, input2.step, at);
       endOpenSegment(entry, at);
@@ -45191,6 +45305,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       if (input2.summary !== void 0) entry.summary = redact(input2.summary);
       const report = { step: input2.step, status: input2.status, durationSeconds: entry.durationSeconds };
       if (input2.vars) report.vars = redactVars(input2.vars);
+      if (report.vars) entry.vars = report.vars;
       const res = nextStage(run.flowSnapshot, run.engine, report);
       run.engine = res.state;
       entry.gateDecisions.push(...res.gateDecisions);
@@ -45209,6 +45324,7 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
           startedAt: at,
           endedAt: at,
           durationSeconds: 0,
+          ...iterationTag(run),
           ...emptyLists()
         });
         if (directive.notify) out.stop = { title: directive.title, notify: true };
@@ -45231,18 +45347,19 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     const list = (arr, single) => Array.isArray(arr) ? arr.map(str) : single !== void 0 ? [str(single)] : [];
     return mutate(input2.run_id, (run) => {
       const entry = activeEntry(run);
+      if (input2.type === "iteration_start") return startIteration(run, data, at, str);
       if (input2.type === "deviation") {
         const reason = redact(str(data.reason ?? data.text));
         run.deviations.push({ at, step: run.currentStep, reason });
         remember(run, { at, kind: "deviation", step: run.currentStep, text: reason });
-        return { ok: true };
+        return { ok: true, ...reminder(run, at, input2.type) };
       }
       if (input2.type === "note") {
         const note = { at, text: redact(str(data.text ?? data.note)) };
         if (entry) (entry.notes ??= []).push(note);
         else (run.notes ??= []).push(note);
         remember(run, { at, kind: "note", step: run.currentStep, text: note.text });
-        return { ok: true };
+        return { ok: true, ...reminder(run, at, input2.type) };
       }
       if (!entry) throw new ToolError("no_active_step", "no stage is running in this run");
       if (input2.type === "question") {
@@ -45272,18 +45389,38 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
       const answered = input2.type === "answer" ? list(data.answers, data.answer ?? data.text)[0] : "";
       const text = input2.type === "question" ? redact(asked) : input2.type === "answer" ? redact(answered) : input2.type === "approval_wait" || input2.type === "approval_done" ? redact(str(data.command)) : "";
       remember(run, { at, kind: input2.type, step: run.currentStep, ...text ? { text } : {} });
-      return { ok: true };
+      return { ok: true, ...reminder(run, at, input2.type) };
     });
   };
   const flow_finish = async (input2) => {
     const at = iso();
     mutate(input2.run_id, (run) => {
+      const pending = pendingStages(run);
+      if (pending.length && input2.status === "done" && !input2.remaining) {
+        const [cur, ...rest] = pending;
+        throw new ToolError("flow_incomplete", `the flow is not finished: the current stage ${stageLabel(run, cur)} was not reported. Remaining stages: ${rest.length ? rest.map((s) => stageLabel(run, s)).join(", ") : "none"}. Report each with flow_step (done or skipped), or finish with status failed/aborted.`);
+      }
+      const closeAs = pending.length && input2.remaining ? input2.remaining : input2.status;
       for (const s of run.steps) {
         if (s.status !== "running") continue;
         endOpenSegment(s, at);
-        s.status = input2.status;
+        s.status = closeAs;
         s.endedAt = at;
         s.durationSeconds = round12((Date.parse(at) - Date.parse(s.startedAt)) / 1e3);
+      }
+      if (input2.remaining) {
+        for (const id of pending.slice(1)) {
+          run.steps.push({
+            id,
+            title: run.flowSnapshot.steps[id].title,
+            status: input2.remaining,
+            startedAt: at,
+            endedAt: at,
+            durationSeconds: 0,
+            ...iterationTag(run),
+            ...emptyLists()
+          });
+        }
       }
       run.status = input2.status;
       run.currentStep = null;
@@ -45300,11 +45437,24 @@ function createTools({ pluginRoot: pluginRoot2, env = process.env, deps = {} }) 
     const [project, id] = parseRunId(input2.run_id);
     const run = store.get(project, id);
     if (!run) throw new ToolError("unknown_run", `unknown run: ${input2.run_id}`);
+    const scope = run.steps.filter((s) => !s.iteration || !run.iteration || s.iteration === run.iteration);
+    const latest = new Map(scope.map((s) => [s.id, s.status]));
+    const stages = Object.entries(run.flowSnapshot?.steps ?? {}).filter(([, s]) => s.type === "stage").map(([step, s]) => ({ step, title: s.title, status: s.enabled === false ? "disabled" : latest.get(step) ?? "pending" }));
     return {
       ok: true,
       status: run.status,
       current: run.currentStep,
-      steps: run.steps.map((s) => ({ step: s.id, status: s.status, attempt: s.attempt, totals: stepTotals(s) }))
+      ...run.iteration ? { iteration: run.iteration } : {},
+      expected_next: expectedNext(run),
+      pending: pendingStages(run),
+      stages,
+      steps: run.steps.map((s) => ({
+        step: s.id,
+        status: s.status,
+        attempt: s.attempt,
+        ...s.iteration ? { iteration: s.iteration } : {},
+        totals: stepTotals(s)
+      }))
     };
   };
   return {

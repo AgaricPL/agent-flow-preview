@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRuns, useNow } from './useRuns.js';
 import { sumTotals } from './flow/toGraph.js';
+import { iterationsOf, runForIteration } from './flow/iterations.js';
 import { fmtDuration, fmtTime, waiting } from './format.js';
 import RunList from './components/RunList.jsx';
 import FlowDiagram from './components/FlowDiagram.jsx';
 import DetailPanel from './components/DetailPanel.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
+import IterationTabs from './components/IterationTabs.jsx';
 import DisabledToggle, { loadShowDisabled, saveShowDisabled } from './components/DisabledToggle.jsx';
 
 function Unfixed({ items }) {
@@ -82,12 +84,15 @@ function RunHeader({ run, now }) {
 export default function App() {
   const { runs, run, selected, select, error, connected } = useRuns();
   const [step, setStep] = useState(null);
+  const [iteration, setIteration] = useState(null);
   const [showDisabled, setShowDisabled] = useState(loadShowDisabled);
   const toggleDisabled = useCallback((on) => { setShowDisabled(on); saveShowDisabled(on); }, []);
   const anyRunning = Boolean(runs?.some((r) => r.status === 'running'));
   const now = useNow(anyRunning);
 
-  useEffect(() => { setStep(null); }, [selected]);
+  useEffect(() => { setStep(null); setIteration(null); }, [selected]);
+  const iterations = useMemo(() => (run ? iterationsOf(run, now) : []), [run, now]);
+  const shown = useMemo(() => runForIteration(run, iteration), [run, iteration]);
   const close = useCallback(() => setStep(null), []);
 
   return (
@@ -114,8 +119,9 @@ export default function App() {
         {run ? (
           <>
             <RunHeader run={run} now={now} />
+            <IterationTabs items={iterations} selected={iteration} onSelect={setIteration} />
             <div className="diagram">
-              <FlowDiagram run={run} now={now} selectedStep={step} onSelect={setStep} hideDisabled={!showDisabled} />
+              <FlowDiagram run={shown} now={now} selectedStep={step} onSelect={setStep} hideDisabled={!showDisabled} />
             </div>
             <RunLog run={run} />
           </>
@@ -123,7 +129,7 @@ export default function App() {
           <div className="main-empty muted">{runs?.length ? 'Loading run…' : 'Select a run'}</div>
         )}
       </main>
-      {step && run && <DetailPanel run={run} stepId={step} now={now} onClose={close} />}
+      {step && run && <DetailPanel run={shown} stepId={step} now={now} onClose={close} />}
     </div>
   );
 }

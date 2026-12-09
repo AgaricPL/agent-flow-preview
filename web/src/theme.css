@@ -140,6 +140,22 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .run-unfixed ul { margin: 6px 0 0; padding-left: 18px; }
 .run-unfixed li { overflow-wrap: anywhere; white-space: pre-wrap; }
 .run-log { margin: 0 16px 12px; font-size: 12px; min-height: 0; }
+.iter-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 16px 0; }
+.iter-tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 0; font-size: 12px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.iter-tab > button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 0 4px 10px;
+  font: inherit; color: var(--text); background: none; border: 0; cursor: pointer;
+}
+.iter-tab:first-child { padding-right: 10px; }
+.iter-tab.is-selected { border-color: var(--text-muted); background: var(--bg-subtle); }
+.iter-tab.is-current { border-color: var(--accent); }
+.iter-name { font-weight: 500; }
+.iter-branch { color: var(--text-muted); }
+.tests-pass { color: var(--ok); }
+.tests-fail { color: var(--bad); }
 .run-log summary { cursor: pointer; }
 .run-log ol { list-style: none; margin: 6px 0 0; padding: 0; max-height: 9rem; overflow: auto; }
 .run-log li { overflow-wrap: anywhere; padding: 1px 0; }
@@ -222,7 +238,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .s-running { color: var(--accent); }
 .s-failed, .s-aborted { color: var(--bad); }
 .s-stopped { color: var(--warn); }
-.s-skipped { color: var(--text-muted); }
+.s-skipped, .s-unreported { color: var(--text-muted); }
+.stage.is-unreported { border-style: dashed; color: var(--text-muted); box-shadow: none; }
 
 .badge {
   display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px;
@@ -293,6 +310,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .seg-detail { grid-column: 1 / -1; color: var(--text-muted); }
 .seg-dur { font-variant-numeric: tabular-nums; }
 .seg-waiting_answer .seg-kind, .seg-waiting_approval .seg-kind { color: var(--warn); }
+.seg-idle .seg-kind { color: var(--text-muted); }
 .chg { font-size: 11px; color: var(--text-muted); display: inline-block; min-width: 60px; }
 .chg-added { color: var(--ok); }
 .chg-deleted { color: var(--bad); }

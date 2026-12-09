@@ -70,6 +70,9 @@ export function validateFlow(doc, sourceText) {
   const edgesOf = (s) => (s.type === 'stage' ? [['next', s.next]] : s.type === 'gate' ? [['yes', s.yes], ['no', s.no]] : []);
 
   if (!exists(doc.start)) add(errors, `unknown step '${doc.start}' in start`, ['start']);
+  if (doc.iterate_from !== undefined && steps[doc.iterate_from]?.type !== 'stage') {
+    add(errors, `iterate_from must name a stage, got '${doc.iterate_from}'`, ['iterate_from']);
+  }
 
   for (const id of ids) {
     const s = steps[id];

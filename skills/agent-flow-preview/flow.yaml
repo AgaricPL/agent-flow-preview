@@ -2,6 +2,9 @@ version: 1
 name: agent-flow-preview
 description: Default coding loop with cheap tests and escalation.
 start: gather
+# One request can need several branches and pull requests. Each is an
+# iteration (flow_event iteration_start) that runs the flow again from here.
+iterate_from: impl
 
 steps:
   gather:

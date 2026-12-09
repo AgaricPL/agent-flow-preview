@@ -21,12 +21,12 @@ export function fmtDate(iso) {
   return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export const waiting = (t) => (t ? t.waiting_answer + t.waiting_approval : 0);
+export const waiting = (t) => (t ? t.waiting_answer + t.waiting_approval + (t.idle ?? 0) : 0);
 
 export const STATUS_ICON = {
-  done: '✓', running: '●', failed: '✕', aborted: '✕', skipped: '↷', stopped: '■', pending: '○',
+  done: '✓', running: '●', failed: '✕', aborted: '✕', skipped: '↷', stopped: '■', pending: '○', unreported: '?',
 };
 
 export const SEGMENT_LABEL = {
-  agent: 'Work', waiting_answer: 'Waiting for answer', waiting_approval: 'Waiting for approval',
+  agent: 'Work', waiting_answer: 'Waiting for answer', waiting_approval: 'Waiting for approval', idle: 'Idle (no call)',
 };

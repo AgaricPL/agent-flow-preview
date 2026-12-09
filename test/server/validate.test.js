@@ -112,3 +112,10 @@ test('bad step key and non-object doc are errors, never throw', () => {
   assert.ok(validateFlow(null).errors.length > 0);
   assert.ok(validateFlow([]).errors.length > 0);
 });
+
+test('iterate_from must name a stage', () => {
+  const src = 'version: 1\nname: x\nstart: a\niterate_from: b\nsteps:\n  a: { type: stage, title: A, next: b }\n  b: { type: end, title: B }\n';
+  const { errors } = validateFlow(parse(src), src);
+  assert.ok(errors.some((e) => /iterate_from must name a stage/.test(e.message) && e.line === 4));
+  assert.deepEqual(validateFlow(parse(src.replace('iterate_from: b', 'iterate_from: a'))).errors, []);
+});

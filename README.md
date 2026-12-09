@@ -117,9 +117,12 @@ change or fix a bug. It:
    in Claude Code, in the system browser) and prints the URL
    (a second session reuses the same board; it does not open another tab);
 2. works stage by stage, asking `flow_step` for the next one;
-3. runs Plan, Tests, Fix and Review in subagents with the configured model;
+3. may hand a stage to a subagent on the configured model (the agent decides);
 4. asks open questions in one batch during Plan;
-5. finishes with `flow_finish` and a short summary in the chat.
+5. checks its own work while implementing, adds tests for the change, and
+   runs the whole test suite once in the Tests stage;
+6. finishes with `flow_finish` after the end of the flow and writes a short
+   summary in the chat.
 
 On the first run the plugin writes the subagent files
 `~/.claude/agents/agentflow-{high,mid,low}.md`. Claude Code loads subagents at
@@ -134,6 +137,38 @@ and leaves the page up. The board exits about 15 seconds after the last page
 closes (long enough to refresh) and after 30 minutes if the page was never
 opened. Each transition is appended to the run log and shown on the board
 under Log.
+
+### Finishing, reminders and resuming
+
+- `flow_finish` with status `done` is refused while a stage is still open.
+  The error lists the stages left to report (`flow_step` with `done` or
+  `skipped`); `failed` and `aborted` still close the run at once. With
+  `remaining: "unreported"` (or `"skipped"`) the open stage and the rest of
+  the flow are marked that way on the board, never as done.
+- Every `flow_event` answer (including `note` and `deviation`) carries
+  `current_step`, `step_started_at` and `expected_next`, for example
+  `flow_step step=impl`. A note on a stage open longer than
+  `options.stale_after_minutes` (default 30) adds a warning: a note does not
+  advance the flow.
+- `flow_status` returns `current`, `expected_next`, `pending` (the stages
+  still to report) and every stage of the flow with its status (`pending`
+  when not reached). The skill calls it first after the context was
+  summarized or a session resumed.
+- A gap between two calls of a run longer than `options.idle_minutes`
+  (default 10, `0` turns it off) counts as work for its first
+  `idle_minutes` and as idle for the rest, so time spent waiting for you
+  between turns is not shown as the agent's work.
+
+### Iterations
+
+One request can need several branches and pull requests. Each one is an
+iteration: `flow_event` with `type: "iteration_start"` and
+`data: { name, branch }` runs the flow again from the flow's
+`iterate_from` stage (Implementation in the default flow), and
+`flow_step` takes an optional `iteration` that must match the active one.
+The first `iteration_start` may come before Implementation; later ones come
+after the end of the previous iteration. The board shows a tab per iteration
+with its time, test result and pull request link.
 
 ### The default flow
 
@@ -205,7 +240,8 @@ options:
   notifications: true
   port: 8787                # tries 8787–8796
   retention_days: 60
-  stale_after_minutes: 30
+  stale_after_minutes: 30   # a note on a stage open longer than this warns
+  idle_minutes: 10          # longer gaps between calls count as idle
 ```
 
 Tiers are `high`, `mid`, `low` and `inherit` (the current session model).

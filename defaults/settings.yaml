@@ -16,3 +16,4 @@ options:
   port: 8787
   retention_days: 60
   stale_after_minutes: 30
+  idle_minutes: 10
