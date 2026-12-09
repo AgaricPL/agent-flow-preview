@@ -2,5 +2,14 @@
   "name": "agent-flow-preview",
   "description": "MCP server and live browser board showing the stages of an AI agent's flow.",
   "version": "0.2.0",
-  "license": "MIT"
+  "license": "MIT",
+  "mcpServers": {
+    "agentflow": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/server/main.js"
+      ]
+    }
+  }
 }

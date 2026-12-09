@@ -15413,7 +15413,6 @@ var COPY_PATHS = [
   "README.md",
   "plugin.json",
   "mcp.json",
-  ".mcp.json",
   ".claude-plugin",
   ".cursor-plugin",
   "skills",

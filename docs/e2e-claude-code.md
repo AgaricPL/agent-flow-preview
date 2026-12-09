@@ -57,6 +57,8 @@ Windows, PowerShell, Node.js 20+, Claude Code installed and signed in.
    ```
 
 2. Run `/mcp` and check that `plugin:agent-flow-preview:agentflow` is connected.
+   Then start `claude` without `--plugin-dir` inside the plugin clone itself:
+   `/mcp` must not list a failing project server named `agentflow`.
 3. Run the skill on a small task that touches the failing code, for example:
 
    ```text
