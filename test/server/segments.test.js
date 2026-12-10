@@ -10,7 +10,7 @@ test('segments sum to totals', () => {
   startSegment(step, 'waiting_answer', 'q1', t(10));
   startSegment(step, 'agent', undefined, t(15));
   endOpenSegment(step, t(18));
-  assert.deepEqual(stepTotals(step), { agent: 13, waiting_answer: 5, waiting_approval: 0, total: 18 });
+  assert.deepEqual(stepTotals(step), { agent: 13, waiting_answer: 5, waiting_approval: 0, idle: 0, total: 18 });
   assert.equal(step.segments[1].detail, 'q1');
 });
 test('startSegment closes the open segment at the same instant', () => {
@@ -30,7 +30,7 @@ test('stepTotals ignores open segments and rounds to 1 decimal', () => {
     { kind: 'agent', startedAt: t(0), endedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 0, 1234)).toISOString() },
     { kind: 'agent', startedAt: t(5) },
   ] };
-  assert.deepEqual(stepTotals(step), { agent: 1.2, waiting_answer: 0, waiting_approval: 0, total: 1.2 });
+  assert.deepEqual(stepTotals(step), { agent: 1.2, waiting_answer: 0, waiting_approval: 0, idle: 0, total: 1.2 });
 });
 test('startSegment rejects unknown kind', () => {
   assert.throws(() => startSegment({}, 'nap'), /kind/);

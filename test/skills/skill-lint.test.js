@@ -46,3 +46,20 @@ test('agent-flow-preview SKILL.md contains no private data', () => {
   const { body } = load();
   assert.equal(findPrivate(body).length, 0);
 });
+
+test('agent-flow-preview SKILL.md covers resume, notes, finish and iterations', () => {
+  const { body } = load();
+  assert.match(body, /^#+\s*Iterations\b/m);
+  assert.match(body, /iteration_start/);
+  assert.match(body, /^#+\s*Resume\b[\s\S]*?flow_status[\s\S]*?current/m);
+  assert.match(body, /note[^.]*does not advance the flow/);
+  assert.match(body, /flow_finish` only after the `end` directive/);
+  assert.match(body, /remaining: "unreported"/);
+});
+
+test('agent-flow-preview SKILL.md leaves subagents and test timing to the agent', () => {
+  const { body } = load();
+  assert.match(body, /You decide whether to use it/);
+  assert.match(body, /whole test suite\s+once/);
+  assert.doesNotMatch(body, /run that subagent/);
+});

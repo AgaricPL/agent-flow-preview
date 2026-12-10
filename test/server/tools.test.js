@@ -216,7 +216,7 @@ test('full loop with one failure escalates and records timings', async () => {
   const st = await tools.flow_status({ run_id: id });
   assert.equal(st.ok, true);
   assert.equal(st.current, 'review');
-  assert.deepEqual(st.steps[0], { step: 'gather', status: 'done', attempt: 1, totals: { agent: 10, waiting_answer: 0, waiting_approval: 0, total: 10 } });
+  assert.deepEqual(st.steps[0], { step: 'gather', status: 'done', attempt: 1, totals: { agent: 10, waiting_answer: 0, waiting_approval: 0, idle: 0, total: 10 } });
   assert.equal(st.steps.length, 8);
 });
 
@@ -440,10 +440,10 @@ test('question/answer events create waiting_answer segment', async () => {
   await tools.flow_step({ run_id: id, step: 'gather', status: 'done' });
   tick(10);
   let r = await tools.flow_event({ run_id: id, type: 'question', data: { questions: ['Which DB?', 'Keep API?'] } });
-  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(pick(r, 'ok', 'current_step', 'expected_next'), { ok: true, current_step: 'plan', expected_next: 'flow_step step=plan' });
   tick(5);
   r = await tools.flow_event({ run_id: id, type: 'answer', data: { answers: ['Postgres', 'yes'] } });
-  assert.deepEqual(r, { ok: true });
+  assert.equal(r.ok, true);
   tick(3);
   await tools.flow_step({ run_id: id, step: 'plan', status: 'done' });
   const plan = runFile(id).steps[1];
@@ -453,7 +453,7 @@ test('question/answer events create waiting_answer segment', async () => {
   assert.equal(plan.questions[0].text, 'Which DB?');
   assert.equal(plan.questions[0].answer, 'Postgres');
   const st = await tools.flow_status({ run_id: id });
-  assert.deepEqual(st.steps[1].totals, { agent: 13, waiting_answer: 5, waiting_approval: 0, total: 18 });
+  assert.deepEqual(st.steps[1].totals, { agent: 13, waiting_answer: 5, waiting_approval: 0, idle: 0, total: 18 });
 });
 
 test('approval events record wait time', async () => {
@@ -481,4 +481,269 @@ test('invalid input returns invalid_input', async () => {
 test('unknown skill returns unknown_skill', async () => {
   const { tools, tmpProj } = setup();
   assert.deepEqual(pick(await tools.flow_start({ title: 't', project_dir: tmpProj, skill: 'no-such-skill' }), 'ok', 'error'), { ok: false, error: 'unknown_skill' });
+});
+
+// Drive a run through the given stages, all reported done.
+async function walk(tools, id, steps, extra = {}) {
+  let r;
+  for (const step of steps) {
+    r = await tools.flow_step({ run_id: id, step, status: 'done', ...(step === 'verify' ? { vars: { 'tests.result': 'pass' } } : {}), ...extra });
+    assert.equal(r.ok, true, r.message);
+  }
+  return r;
+}
+const TAIL = ['impl', 'verify', 'review', 'summary', 'commit', 'pull_request'];
+
+test('flow_finish done while a stage is open is refused and names the remaining stages', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Early', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  const f = await tools.flow_finish({ run_id: id, status: 'done', summary: 'all done' });
+  assert.equal(f.ok, false);
+  assert.equal(f.error, 'flow_incomplete');
+  assert.match(f.message, /impl/);
+  assert.match(f.message, /Remaining stages: verify \(Tests\), review \(Review\), summary \(Summary\), commit \(Commit\), pull_request \(Pull request\)/);
+  assert.match(f.message, /flow_step \(done or skipped\)/);
+  assert.match(f.message, /failed\/aborted/);
+  assert.doesNotMatch(f.message, /fix/);
+  const run = runFile(id);
+  assert.equal(run.status, 'running');
+  assert.equal(run.steps.find((s) => s.id === 'impl').status, 'running');
+  // failed and aborted still close an open flow
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'failed' })).ok, true);
+  assert.equal(runFile(id).steps.find((s) => s.id === 'impl').status, 'failed');
+});
+
+test('flow_finish with remaining marks the open and later stages unreported, never done', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Unrep', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  const f = await tools.flow_finish({ run_id: id, status: 'done', remaining: 'unreported' });
+  assert.equal(f.ok, true, f.message);
+  const run = runFile(id);
+  assert.equal(run.status, 'done');
+  assert.deepEqual(run.steps.map((s) => [s.id, s.status]), [
+    ['gather', 'done'], ['plan', 'done'], ['git_prep', 'done'], ['impl', 'unreported'],
+    ['verify', 'unreported'], ['review', 'unreported'], ['summary', 'unreported'], ['commit', 'unreported'], ['pull_request', 'unreported'],
+  ]);
+});
+
+test('flow_finish done after the end directive is accepted', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Ok', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', ...TAIL]);
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'done' })).ok, true);
+});
+
+test('every flow_event answer names the current stage and the expected next call', async () => {
+  const { tools, tmpProj, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Remind', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  tick(60);
+  let r = await tools.flow_event({ run_id: id, type: 'note', data: { text: 'working' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.current_step, 'impl');
+  assert.equal(r.step_started_at, '2026-12-07T10:00:00.000Z');
+  assert.equal(r.expected_next, 'flow_step step=impl');
+  assert.equal(r.warning, undefined);
+  r = await tools.flow_event({ run_id: id, type: 'deviation', data: { reason: 'x' } });
+  assert.equal(r.expected_next, 'flow_step step=impl');
+  tick(30 * 60);
+  r = await tools.flow_event({ run_id: id, type: 'note', data: { text: 'still working' } });
+  assert.match(r.warning, /note does not advance the flow/);
+});
+
+test('flow_status after a resume gives current, expected_next and every stage with pending', async () => {
+  const { tools, tmpProj, restart } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Resume', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  const st = await restart().flow_status({ run_id: id });
+  assert.equal(st.ok, true);
+  assert.equal(st.current, 'impl');
+  assert.equal(st.expected_next, 'flow_step step=impl');
+  assert.deepEqual(st.pending, ['impl', 'verify', 'review', 'summary', 'commit', 'pull_request']);
+  const byStep = Object.fromEntries(st.stages.map((s) => [s.step, s.status]));
+  assert.deepEqual(byStep, {
+    gather: 'done', plan: 'done', git_prep: 'done', impl: 'running', verify: 'pending',
+    fix: 'pending', review: 'pending', summary: 'pending', commit: 'pending', pull_request: 'pending',
+  });
+});
+
+test('two iterations give two sets of stages, each tagged with its iteration', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Iter', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  let r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'A', branch: 'feat/a' } });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.expected_next, 'flow_step step=impl iteration=A');
+  r = await walk(tools, id, TAIL, { iteration: 'A' });
+  assert.equal(r.directive.kind, 'end');
+  // a stage reported for another iteration is refused
+  r = await tools.flow_step({ run_id: id, step: 'impl', status: 'done', iteration: 'B' });
+  assert.equal(r.error, 'iteration_mismatch');
+  r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B', branch: 'feat/b' } });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.directive.step, 'impl');
+  assert.equal(r.directive.attempt, 1);
+  // a new iteration cannot start while B is in progress
+  await walk(tools, id, ['impl'], { iteration: 'B' });
+  r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'C' } });
+  assert.equal(r.error, 'iteration_in_progress');
+  assert.match(r.message, /verify/);
+  await walk(tools, id, TAIL.slice(1), { iteration: 'B' });
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'done' })).ok, true);
+
+  const run = runFile(id);
+  assert.deepEqual(run.iterations.map((i) => [i.name, i.branch]), [['A', 'feat/a'], ['B', 'feat/b']]);
+  const ids = (name) => run.steps.filter((s) => s.iteration === name).map((s) => s.id);
+  assert.deepEqual(ids('A'), [...TAIL, 'done']);
+  assert.deepEqual(ids('B'), [...TAIL, 'done']);
+  assert.deepEqual(run.steps.filter((s) => !s.iteration).map((s) => s.id), ['gather', 'plan', 'git_prep']);
+  assert.ok(run.steps.every((s) => s.status === 'done'));
+  assert.equal(run.steps.find((s) => s.id === 'verify' && s.iteration === 'B').vars['tests.result'], 'pass');
+});
+
+test('a long gap between calls counts as idle, not agent time', async () => {
+  const { tools, tmpProj, tick, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Idle', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  tick(5 * 60);
+  await tools.flow_event({ run_id: id, type: 'note', data: { text: 'branch A pushed' } });
+  tick(3 * 3600);
+  await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  const impl = runFile(id).steps.find((s) => s.id === 'impl');
+  const st = await tools.flow_status({ run_id: id });
+  const totals = st.steps.find((s) => s.step === 'impl').totals;
+  assert.equal(totals.agent, 15 * 60); // 5 min before the note, then 10 min after it
+  assert.equal(totals.idle, 3 * 3600 - 10 * 60);
+  assert.equal(totals.total, 5 * 60 + 3 * 3600);
+  assert.ok(impl.segments.some((s) => s.kind === 'idle'));
+});
+
+test('flow_start description leaves the subagent choice to the agent', async () => {
+  const { descriptions } = await import('../../server/mcp/tools.js');
+  assert.doesNotMatch(descriptions.flow_start, /run that subagent/);
+});
+
+test('iteration_start after the first pass ended names that pass instead of mixing it in', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Late', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', ...TAIL]);
+  const r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B', branch: 'feat/b', previous: { name: 'A', branch: 'feat/a' } } });
+  assert.equal(r.ok, true, r.message);
+  const run = runFile(id);
+  assert.deepEqual(run.iterations.map((i) => [i.name, i.branch]), [['A', 'feat/a'], ['B', 'feat/b']]);
+  assert.deepEqual(run.steps.filter((s) => s.iteration === 'A').map((s) => s.id), [...TAIL, 'done']);
+  assert.deepEqual(run.steps.filter((s) => !s.iteration).map((s) => s.id), ['gather', 'plan', 'git_prep']);
+  // without `previous` the earlier pass is still named, as "1"
+  const { run_id: id2 } = await tools.flow_start({ title: 'Late2', project_dir: tmpProj });
+  await walk(tools, id2, ['gather', 'plan', 'git_prep', ...TAIL]);
+  await tools.flow_event({ run_id: id2, type: 'iteration_start', data: { name: 'B' } });
+  assert.deepEqual(runFile(id2).iterations.map((i) => i.name), ['1', 'B']);
+});
+
+test('a first iteration started in Plan tags stages only from iterate_from', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Early iter', project_dir: tmpProj });
+  await walk(tools, id, ['gather']);
+  const r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: ' A ' } });
+  assert.equal(r.ok, true, r.message);
+  await walk(tools, id, ['plan', 'git_prep', 'impl'], { iteration: 'A' });
+  const run = runFile(id);
+  assert.deepEqual(run.steps.map((s) => [s.id, s.iteration ?? '-']), [['gather', '-'], ['plan', '-'], ['git_prep', '-'], ['impl', 'A'], ['verify', 'A']]);
+});
+
+test('a new iteration does not pass the tests gate on the previous result', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Vars', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep']);
+  await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'A' } });
+  await walk(tools, id, TAIL, { iteration: 'A' });
+  await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
+  await walk(tools, id, ['impl'], { iteration: 'B' });
+  const r = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: 'B' });
+  assert.notEqual(r.directive.step, 'review');
+});
+
+test('flow_finish with remaining skipped, and idle is not counted while a question waits', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Skip', project_dir: tmpProj });
+  await walk(tools, id, ['gather']);
+  await tools.flow_event({ run_id: id, type: 'question', data: { questions: ['?'] } });
+  tick(3600);
+  await tools.flow_event({ run_id: id, type: 'answer', data: { answers: ['!'] } });
+  const plan = runFile(id).steps.find((s) => s.id === 'plan');
+  assert.ok(!plan.segments.some((s) => s.kind === 'idle'));
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'done', remaining: 'skipped' })).ok, true);
+  const run = runFile(id);
+  assert.ok(run.steps.slice(1).every((s) => s.status === 'skipped'));
+  assert.ok(!run.steps.some((s) => s.id === 'fix'));
+});
+
+test('after a long gap a stage reported out of order keeps its work time consistent', async () => {
+  const { tools, tmpProj, runFile, tick } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'GapDev', project_dir: tmpProj });
+  tick(60);
+  await tools.flow_event({ run_id: id, type: 'note', data: { text: 'x' } });
+  tick(3600);
+  await tools.flow_step({ run_id: id, step: 'plan', status: 'done' });
+  const run = runFile(id);
+  const plan = run.steps.find((s) => s.id === 'plan');
+  const st = await tools.flow_status({ run_id: id });
+  const totals = st.steps.find((s) => s.step === 'plan').totals;
+  assert.equal(totals.total, plan.durationSeconds);
+  assert.equal(totals.agent, 60 + 600);
+});
+
+test('a stopped flow cannot be restarted by a new iteration or closed as done', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Stopped', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl'].slice(0, 3));
+  await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
+  for (let i = 0; i < 2; i++) {
+    await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+    await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  }
+  const r = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+  assert.equal(r.directive.step, 'stop_notify');
+  const it = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
+  assert.equal(it.error, 'flow_stopped');
+  const st = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } });
+  assert.equal(st.error, 'flow_stopped');
+  assert.equal((await tools.flow_status({ run_id: id })).expected_next, 'flow_finish status=failed');
+  const f = await tools.flow_finish({ run_id: id, status: 'done' });
+  assert.equal(f.error, 'flow_stopped');
+  assert.match(f.message, /failed/);
+  assert.equal(runFile(id).currentStep, 'stop_notify');
+  assert.equal((await tools.flow_finish({ run_id: id, status: 'failed' })).ok, true);
+});
+
+test('iteration refusals point at the way forward', async () => {
+  const { tools, tmpProj } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Msgs', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl']);
+  const r = await tools.flow_event({ run_id: id, type: 'iteration_start', data: { name: 'B' } });
+  assert.equal(r.error, 'iteration_in_progress');
+  assert.doesNotMatch(r.message, /\(current\)/);
+  assert.match(r.message, /data\.previous/);
+  const m = await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: 'X' });
+  assert.equal(m.error, 'iteration_mismatch');
+  assert.doesNotMatch(m.message, /after the end directive/);
+  assert.equal((await tools.flow_step({ run_id: id, step: 'verify', status: 'done', iteration: '  ' })).error, 'invalid_input');
+});
+
+test('a step id that is not a stage is refused and changes nothing', async () => {
+  const { tools, tmpProj, runFile } = setup();
+  const { run_id: id } = await tools.flow_start({ title: 'Typo', project_dir: tmpProj });
+  await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl']);
+  const before = runFile(id);
+  for (const step of ['tests', 'tests_ok', 'done']) {
+    const r = await tools.flow_step({ run_id: id, step, status: 'done' });
+    assert.equal(r.error, 'unknown_step', step);
+    assert.match(r.message, /flow_step step=verify/);
+  }
+  const after = runFile(id);
+  assert.equal(after.currentStep, 'verify');
+  assert.deepEqual(after.steps, before.steps);
+  assert.equal((await tools.flow_step({ run_id: id, step: 'verify', status: 'done', vars: { 'tests.result': 'pass' } })).directive.step, 'review');
 });

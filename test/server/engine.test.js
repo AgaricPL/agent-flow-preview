@@ -189,3 +189,26 @@ test('loop guard ends a gateless-by-config loop', () => {
   assert.equal(r.directive.title, 'Flow loop guard');
   assert.equal(r.gateDecisions.length, 50);
 });
+
+test('remainingStages follows the shortest path to a normal end', async () => {
+  const { remainingStages, restartAt } = await import('../../server/flow/engine.js');
+  const flow = {
+    start: 'a',
+    steps: {
+      a: { type: 'stage', title: 'A', next: 'g' },
+      g: { type: 'gate', title: 'G', when: { var: 'tests.result', is: 'pass' }, yes: 'b', no: 'c' },
+      c: { type: 'stage', title: 'C', next: 'g' },
+      b: { type: 'stage', title: 'B', next: 'off' },
+      off: { type: 'stage', title: 'Off', next: 'end', enabled: false },
+      stop: { type: 'end', title: 'Stop', notify: true },
+      end: { type: 'end', title: 'End' },
+    },
+  };
+  assert.deepEqual(remainingStages(flow, 'a'), ['a', 'b']);
+  assert.deepEqual(remainingStages(flow, 'end'), []);
+  assert.deepEqual(remainingStages(flow, 'nope'), []);
+  const r = restartAt(flow, { current: 'end', vars: { x: 1 }, attempts: { a: 3 } }, 'a');
+  assert.equal(r.directive.step, 'a');
+  assert.equal(r.directive.attempt, 1);
+  assert.deepEqual(r.state.vars, {});
+});

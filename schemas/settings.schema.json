@@ -38,7 +38,8 @@
         "notifications": { "type": "boolean" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "retention_days": { "type": "integer", "minimum": 1 },
-        "stale_after_minutes": { "type": "integer", "minimum": 1 }
+        "stale_after_minutes": { "type": "integer", "minimum": 1 },
+        "idle_minutes": { "type": "integer", "minimum": 0 }
       }
     }
   }

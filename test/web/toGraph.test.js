@@ -63,7 +63,7 @@ test('disabled stages flagged, node data carries status, totals, tier, model', (
   assert.equal(plan.model, 'opus');
   assert.equal(plan.attempt, 1);
   assert.equal(plan.durationSeconds, 175);
-  assert.deepEqual(plan.totals, { agent: 80, waiting_answer: 95, waiting_approval: 0, total: 175 });
+  assert.deepEqual(plan.totals, { agent: 80, waiting_answer: 95, waiting_approval: 0, idle: 0, total: 175 });
   assert.equal(node(g, 'review').data.status, 'pending');
   assert.equal(node(g, 'tests_ok').data.decision, 'no');
 });

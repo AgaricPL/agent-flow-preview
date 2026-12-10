@@ -20,12 +20,14 @@ function segSeconds(s, now) {
 function Attempt({ entry, now, showHeading }) {
   const t = sumTotals([entry], now);
   const q = entry.questions || [];
+  // Closed segments of zero length (a call that switched kind at once) add nothing.
+  const segments = (entry.segments || []).filter((s) => !s.endedAt || s.endedAt !== s.startedAt);
   return (
     <div className="dp-attempt">
       {showHeading && (
         <h3 className="dp-attempt-title">
           <span className={`status-icon s-${entry.status}`}>{STATUS_ICON[entry.status] ?? '○'}</span>
-          Attempt {entry.attempt ?? 1} · {entry.status}
+          {entry.iteration ? `${entry.iteration} · ` : ''}Attempt {entry.attempt ?? 1} · {entry.status}
         </h3>
       )}
       <dl className="dp-kv">
@@ -36,9 +38,9 @@ function Attempt({ entry, now, showHeading }) {
         {entry.subagent && <><dt>Subagent</dt><dd><code>{entry.subagent}</code></dd></>}
       </dl>
 
-      <Section title="Time segments" empty={!entry.segments?.length}>
+      <Section title="Time segments" empty={!segments.length}>
         <ul className="dp-list">
-          {(entry.segments || []).map((s, i) => (
+          {segments.map((s, i) => (
             <li key={i} className={`seg seg-${s.kind}`}>
               <span className="seg-kind">{SEGMENT_LABEL[s.kind] ?? s.kind}</span>
               <span className="muted">{fmtTime(s.startedAt)}</span>
@@ -127,7 +129,7 @@ function RunRollup({ run }) {
             <li key={`${s.id}-${i}`}>
               <span className={`status-icon s-${s.status}`}>{STATUS_ICON[s.status] ?? '○'}</span>
               {' '}{s.title ?? s.id}
-              <span className="muted"> · {s.status}</span>
+              <span className="muted">{s.iteration ? ` · ${s.iteration}` : ''} · {s.status}</span>
               {s.summary && <div>{s.summary}</div>}
               {s.files?.length > 0 && (
                 <div className="muted">{s.files.map((f) => `${f.change} ${f.path}`).join(', ')}</div>
@@ -164,6 +166,9 @@ export default function DetailPanel({ run, stepId, now, onClose }) {
         {def?.enabled === false && <p className="muted">This stage is disabled in the flow and is skipped.</p>}
         {entries.length === 0 && def?.enabled !== false && <p className="muted">Not reached yet.</p>}
         {def?.type === 'end' && entries.length > 0 && <RunRollup run={run} />}
+        {entries.some((e) => e.status === 'unreported') && (
+          <p className="muted">The run finished before this stage was reported with flow_step.</p>
+        )}
         {def?.type !== 'end' && [...entries].reverse().map((e, i) => (
           <Attempt key={entries.length - i} entry={e} now={now} showHeading={entries.length > 1} />
         ))}
