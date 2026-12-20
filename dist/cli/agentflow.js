@@ -37891,7 +37891,7 @@ function repository(cwd) {
     const gitDir = git("rev-parse", "--absolute-git-dir");
     if (["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_LOG"].some((name) => fs17.existsSync(path15.join(gitDir, name)))) throw new Error("Finish the current Git operation first");
     const files = git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
-    if (path15.relative(fs17.realpathSync(cwd), fs17.realpathSync(git("rev-parse", "--show-toplevel")))) {
+    if (git("rev-parse", "--show-prefix") !== "") {
       throw new Error("Run from the root of the intended project");
     }
     return { branch, sha: git("rev-parse", "HEAD"), files };

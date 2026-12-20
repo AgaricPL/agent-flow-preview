@@ -25,7 +25,7 @@ export function repository(cwd) {
     if (['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_LOG']
       .some((name) => fs.existsSync(path.join(gitDir, name)))) throw new Error('Finish the current Git operation first');
     const files = git('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none');
-    if (path.relative(fs.realpathSync(cwd), fs.realpathSync(git('rev-parse', '--show-toplevel')))) {
+    if (git('rev-parse', '--show-prefix') !== '') {
       throw new Error('Run from the root of the intended project');
     }
     return { branch, sha: git('rev-parse', 'HEAD'), files };

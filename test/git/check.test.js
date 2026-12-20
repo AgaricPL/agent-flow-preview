@@ -35,6 +35,9 @@ function setup() {
 
 test('dirty main, untracked topic, unpublished main and protected branches are never published', () => {
   const { check, git, cwd, commit, repo } = setup();
+  const nested = path.join(cwd, 'nested');
+  fs.mkdirSync(nested);
+  assert.throws(() => repository(nested).inspect(), /root of the intended project/);
   assert.equal(check().canContinue, true);
   fs.writeFileSync(path.join(cwd, 'new'), 'new');
   assert.equal(check().reason, 'dirty');
