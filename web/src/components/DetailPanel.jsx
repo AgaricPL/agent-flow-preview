@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { sumTotals } from '../flow/toGraph.js';
+import { agentSeconds, agentNodeId } from '../flow/agents.js';
 import { fmtDuration, fmtTime, waiting, SEGMENT_LABEL, STATUS_ICON } from '../format.js';
 
 function Section({ title, children, empty }) {
@@ -142,7 +143,37 @@ function RunRollup({ run }) {
   );
 }
 
-export default function DetailPanel({ run, stepId, now, onClose }) {
+function AgentDetail({ agent, run, now, onSelect }) {
+  const link = (id) => {
+    const target = run.agents.find(a => a.id === id);
+    return target ? <button type="button" className="text-button" key={id}
+      onClick={() => onSelect(agentNodeId(id))}>{target.role || id}</button> : <span key={id}>{id}</span>;
+  };
+  return (
+    <div className="dp-body">
+      <Section title="Task"><p>{agent.task}</p></Section>
+      <dl className="dp-kv">
+        <dt>Status</dt><dd className={`s-${agent.status}`}>{agent.status}</dd>
+        <dt>Stage</dt><dd><button type="button" className="text-button"
+          onClick={() => onSelect(agent.step)}>{run.flowSnapshot.steps[agent.step]?.title ?? agent.step}</button></dd>
+        {agent.iteration && <><dt>Iteration</dt><dd>{agent.iteration}</dd></>}
+        <dt>Attempt</dt><dd>{agent.attempt ?? 1}</dd>
+        <dt>Elapsed</dt><dd>{fmtDuration(agentSeconds(agent, now))}</dd>
+        <dt>Model</dt><dd>{agent.model || 'Not reported'}</dd>
+        {agent.tokens != null && <><dt>Tokens</dt><dd>{agent.tokens.toLocaleString()}</dd></>}
+        {agent.cost != null && <><dt>Cost</dt><dd>{agent.cost}</dd></>}
+        {agent.parentId && <><dt>Parent</dt><dd>{link(agent.parentId)}</dd></>}
+        {!!agent.dependsOn?.length && <><dt>Depends on</dt><dd className="agent-links">{agent.dependsOn.map(link)}</dd></>}
+      </dl>
+      <Section title="Files" empty={!agent.files?.length}>
+        <ul className="dp-list">{agent.files?.map((file, i) => <li key={i}><code>{file.path ?? file}</code></li>)}</ul>
+      </Section>
+      <Section title="Result" empty={!agent.summary}><p className="dp-summary">{agent.summary}</p></Section>
+    </div>
+  );
+}
+
+export default function DetailPanel({ run, stepId, now, onClose, onSelect }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -150,19 +181,29 @@ export default function DetailPanel({ run, stepId, now, onClose }) {
   }, [onClose]);
 
   const def = run.flowSnapshot?.steps?.[stepId];
+  const agent = run.agents?.find(a => agentNodeId(a.id) === stepId);
+  const group = run.agents?.filter(a => a.step === stepId || (stepId === 'plan' && a.status === 'planned'));
   const entries = (run.steps || []).filter((s) => s.id === stepId);
   const deviations = (run.deviations || []).filter((d) => d.step === stepId || d.expected === stepId || d.reported === stepId);
 
   return (
-    <aside className="detail" aria-label="Stage details">
+    <aside className="detail" aria-label={agent ? 'Agent details' : 'Stage details'}>
       <header className="dp-header">
         <div>
-          <div className="dp-kicker muted">{def?.type ?? 'step'} · <code>{stepId}</code></div>
-          <h2>{def?.title ?? stepId}</h2>
+          <div className="dp-kicker muted">{agent ? 'Agent' : (def?.type ?? 'step')} · <code>{agent?.id ?? stepId}</code></div>
+          <h2>{agent?.role ?? def?.title ?? stepId}</h2>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close details">✕</button>
       </header>
-      <div className="dp-body">
+      {agent ? <AgentDetail agent={agent} run={run} now={now} onSelect={onSelect} /> : <div className="dp-body">
+        {!!group?.length && <Section title="Subagents">
+          <ul className="dp-list">{group.map(a => <li key={a.id}>
+            <button type="button" className="text-button" onClick={() => onSelect(agentNodeId(a.id))}>{a.role || a.id}</button>
+            <span className="muted"> · {a.status} · {run.flowSnapshot.steps[a.step]?.title ?? a.step}
+              {a.startedAt && ' · ' + fmtDuration(agentSeconds(a, now))}</span>
+            <div>{a.task}</div>
+          </li>)}</ul>
+        </Section>}
         {def?.enabled === false && <p className="muted">This stage is disabled in the flow and is skipped.</p>}
         {entries.length === 0 && def?.enabled !== false && <p className="muted">Not reached yet.</p>}
         {def?.type === 'end' && entries.length > 0 && <RunRollup run={run} />}
@@ -184,7 +225,7 @@ export default function DetailPanel({ run, stepId, now, onClose }) {
             </ul>
           </Section>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }

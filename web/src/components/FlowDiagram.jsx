@@ -2,18 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType } from '@xyflow/react';
 import { toGraph } from '../flow/toGraph.js';
 import { layout, shapeKey } from '../flow/layout.js';
-import { initialViewport } from '../flow/viewport.js';
+import { boardViewport } from '../flow/viewport.js';
 import StageNode from './StageNode.jsx';
+import AgentNode from './AgentNode.jsx';
 import GateNode from './GateNode.jsx';
 import EndNode from './EndNode.jsx';
 import RoutedEdge from './RoutedEdge.jsx';
 
-const nodeTypes = { stage: StageNode, gate: GateNode, end: EndNode };
+const nodeTypes = { stage: StageNode, gate: GateNode, end: EndNode, agent: AgentNode };
 const edgeTypes = { routed: RoutedEdge };
-const READABLE_ZOOM = 1.25;
 
-export default function FlowDiagram({ run, now, selectedStep, onSelect, hideDisabled = true }) {
-  const graph = useMemo(() => toGraph(run, { now, hideDisabled }), [run, now, hideDisabled]);
+export default function FlowDiagram({ run, now, selectedStep, onSelect, hideDisabled = true, expandAgents }) {
+  const graph = useMemo(() => toGraph(run, { now, hideDisabled, expandAgents }), [run, now, hideDisabled, expandAgents]);
+  const [manual, setManual] = useState(null);
   const key = useMemo(() => shapeKey(graph.nodes, graph.edges), [graph]);
   const [laid, setLaid] = useState(null);
   const boxRef = useRef(null);
@@ -63,24 +64,23 @@ export default function FlowDiagram({ run, now, selectedStep, onSelect, hideDisa
     selectable: false,
   })), [graph, laid, key]);
 
-  const focusId = graph.nodes.find((n) => n.data.active)?.id
-    ?? [...graph.nodes].reverse().find((n) => n.data.status && n.data.status !== 'pending')?.id
-    ?? null;
-  // Computed once per layout (ReactFlow is keyed by the flow shape), so live
-  // updates never move the user's viewport.
   const ready = Boolean(nodes && size && size.w > 0 && size.h > 0);
   const viewport = useMemo(
-    () => (ready ? initialViewport({ nodes, width: size.w, height: size.h, minZoom: READABLE_ZOOM, maxZoom: READABLE_ZOOM, focusId }) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ready, key],
+    () => ready && boardViewport({ nodes, width: size.w, height: size.h, selected: selectedStep, manual }),
+    [ready, nodes, size, selectedStep, manual],
   );
 
   return (
-    <div ref={boxRef} className="diagram-box">
+    <div ref={boxRef} className="diagram-box" onKeyDown={event => {
+      const id = event.target.closest('.react-flow__node')?.dataset.id;
+      if (id && event.key === 'Enter') onSelect(id);
+    }}>
       {!ready || !viewport ? <div className="diagram-empty muted">Laying out…</div> : (
         <ReactFlow
           key={key}
           defaultViewport={viewport}
+          viewport={viewport}
+          onViewportChange={setManual}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}

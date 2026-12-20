@@ -1,6 +1,8 @@
 // Turn a Run into React Flow nodes and edges. Pure, framework-free ESM so it
 // can be tested with node:test. Positions are filled in later by layout.js.
 
+import { withAgents } from './agents.js';
+
 const round1 = (n) => Math.round(n * 10) / 10;
 const KINDS = ['agent', 'waiting_answer', 'waiting_approval', 'idle'];
 
@@ -116,7 +118,7 @@ function hideNodes(nodes, edges, hidden) {
   return { nodes: nodes.filter((n) => !hidden.has(n.id)), edges: [...out.values()] };
 }
 
-export function toGraph(run, { now, hideDisabled = false } = {}) {
+export function toGraph(run, { now, hideDisabled = false, expandAgents = true } = {}) {
   const steps = run?.flowSnapshot?.steps;
   if (!steps || typeof steps !== 'object') return { nodes: [], edges: [] };
   const entries = Array.isArray(run.steps) ? run.steps : [];
@@ -166,8 +168,7 @@ export function toGraph(run, { now, hideDisabled = false } = {}) {
   if (running && last && last.id === run.currentStep && lastPath?.length) {
     index.get(lastPath[lastPath.length - 1]).data.live = true;
   }
-  if (!hideDisabled) return { nodes, edges };
   // Disabled stages that never ran are hidden; edges are re-wired around them.
-  const hidden = new Set(nodes.filter((n) => n.data.disabled && n.data.entries === 0).map((n) => n.id));
-  return hideNodes(nodes, edges, hidden);
+  const hidden = new Set(nodes.filter((n) => hideDisabled && n.data.disabled && n.data.entries === 0).map((n) => n.id));
+  return withAgents(hideNodes(nodes, edges, hidden), run.agents, now, expandAgents);
 }
