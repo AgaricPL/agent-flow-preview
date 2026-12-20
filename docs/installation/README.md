@@ -58,6 +58,8 @@ Restart Codex, check `/mcp` and type `$agent-flow-preview`. See [Codex skills](h
 
 ## Claude Code CLI and Claude Desktop
 
+For a session-only preview before a GitHub marketplace release, start `claude --plugin-dir "C:\path\to\agent-flow-preview"` from the target project. The CLI can show both an inline and a marketplace copy. Use an isolated test profile or disable the older copy for the preview to avoid duplicate tools. This command does not upgrade the persistent plugin. After merge, update the tracked checkout on main and run `node dist/cli/agentflow.js update claude` from it.
+
 The installer uses the `claude` CLI to inspect installed plugins and marketplaces. A fresh setup registers this checkout as a local marketplace and installs one user-scoped plugin. An existing official GitHub marketplace keeps its source. Its published release can lag behind a development checkout. A disabled plugin, another scope or an unfamiliar source requires review in `/plugin`.
 
 For manual setup, add the marketplace once and install the plugin from it in Claude Code. Skip a step if already present.
