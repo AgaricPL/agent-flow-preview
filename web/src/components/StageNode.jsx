@@ -25,6 +25,7 @@ function StageNode({ data, selected }) {
         ) : <span className="muted">not started</span>}
       </div>
       <div className="stage-foot">
+        {data.agents && <span className="badge agent-count">{data.agents} {data.agents === 1 ? 'agent' : 'agents'}</span>}
         {badge && <span className="badge">{badge}</span>}
       </div>
       <Handle type="source" position={Position.Right} />

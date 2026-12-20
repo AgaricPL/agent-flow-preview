@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MCP stdio entry: registers the five agentflow tools.
+// MCP stdio entry for Agent Flow.
 import fs from 'node:fs';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

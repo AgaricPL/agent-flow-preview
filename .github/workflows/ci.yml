@@ -28,6 +28,11 @@ jobs:
       # npm test includes the smoke tests that start dist/server/main.js and
       # dist/cli/agentflow.js from a copy of the plugin without node_modules.
       - run: npm test
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:e2e
+          node scripts/capture-smoke.js
       - run: npm run check:private
       - run: npm run build:manifests
       - run: git diff --exit-code

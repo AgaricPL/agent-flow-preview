@@ -30,11 +30,12 @@ export async function updatePlugin({
   dirty = gitDirty,
   pull = gitPull,
   sync = syncCursorLocal,
+  refreshCursor = true,
   exists = fs.existsSync,
 } = {}) {
   const source = resolveSource(pluginRoot, env, exists);
   if (!source) {
-    io.log('agentflow: no git checkout found. From the clone run: npm run sync:cursor');
+    io.log('agentflow: no git checkout found. Run agentflow install from the clone.');
     return 1;
   }
   if (await dirty(source)) {
@@ -46,6 +47,7 @@ export async function updatePlugin({
     io.log((pulled?.out || '').trim() || 'agentflow: git pull --ff-only failed');
     return 1;
   }
+  if (!refreshCursor) return 0;
   const dest = cursorPluginDest(env);
   sync({ repoRoot: source, dest });
   writeSourcePointer({ repoRoot: source, env });

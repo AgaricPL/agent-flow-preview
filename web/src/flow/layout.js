@@ -8,6 +8,7 @@ const getElk = () => {
 };
 
 export const NODE_SIZE = {
+  agent: { width: 220, height: 92 },
   stage: { width: 220, height: 92 },
   gate: { width: 120, height: 120 },
   end: { width: 220, height: 100 },

@@ -24,6 +24,20 @@ export function agentflowHome(env = process.env) {
   return env.AGENTFLOW_HOME || path.join(os.homedir(), '.agentflow');
 }
 
+export function sharedProjectRoot(dir) {
+  try {
+    const marker = path.join(dir, '.git');
+    if (fs.statSync(marker).isFile()) {
+      const location = fs.readFileSync(marker, 'utf8').trim().match(/^gitdir: (.+)$/)?.[1];
+      if (location) {
+        const common = path.resolve(dir, location, '../..');
+        if (path.basename(common) === '.git' && fs.existsSync(path.join(common, 'HEAD'))) return path.dirname(common);
+      }
+    }
+  } catch { /* detached project */ }
+  return dir;
+}
+
 export function toolDirs(env = process.env) {
   const home = os.homedir();
   return {

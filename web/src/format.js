@@ -24,6 +24,7 @@ export function fmtDate(iso) {
 export const waiting = (t) => (t ? t.waiting_answer + t.waiting_approval + (t.idle ?? 0) : 0);
 
 export const STATUS_ICON = {
+  completed: '✓', waiting: 'Ⅱ', cancelled: '×', planned: '○', passed: '✓', in_progress: '●', blocked: '■',
   done: '✓', running: '●', failed: '✕', aborted: '✕', skipped: '↷', stopped: '■', pending: '○', unreported: '?',
 };
 

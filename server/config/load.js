@@ -119,6 +119,11 @@ export function loadConfig({ pluginRoot, projectDir, skill, tool, env = process.
   if (proj && checkSettings(proj, projSettingsFile, warnings, true)) {
     files.push(projSettingsFile);
     const { tools, flow: _ignored, ...projSettings } = proj.value;
+    for (const key of ['git', 'publish', 'features', 'agents']) {
+      if (!(key in projSettings)) continue;
+      delete projSettings[key];
+      warnings.push({ message: key + ' ignored in project layer (global only)', path: projSettingsFile });
+    }
     if (tools !== undefined) {
       const w = { message: 'tools.* ignored in project layer (tier->model mapping is global only)', path: projSettingsFile };
       const line = proj.parsed.lineOf(['tools']);
