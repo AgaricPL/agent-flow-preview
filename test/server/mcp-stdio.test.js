@@ -56,11 +56,11 @@ const variants = [
 
 for (const [label, entry, makeBase] of variants) {
   const base = makeBase();
-  test(`${label}: stdio server lists five tools`, async () => {
+  test(`${label}: stdio server lists seven tools`, async () => {
     const c = await spawnMcpClient(entry, { base });
     try {
       const { tools } = await c.listTools();
-      assert.deepEqual(tools.map((t) => t.name).sort(), ['flow_event', 'flow_finish', 'flow_start', 'flow_status', 'flow_step']);
+      assert.deepEqual(tools.map((t) => t.name).sort(), ['flow_event', 'flow_evidence', 'flow_finish', 'flow_goal', 'flow_start', 'flow_status', 'flow_step']);
       for (const t of tools) assert.ok(t.description && t.description.length > 20, t.name);
       const start = tools.find((t) => t.name === 'flow_start');
       assert.deepEqual(start.inputSchema.required.sort(), ['project_dir', 'title']);
@@ -88,7 +88,7 @@ for (const [label, entry, makeBase] of variants) {
       const r = await c.callTool({ name: 'flow_start', arguments: { title: 'Smoke', project_dir: join(c.tmp, 'proj') } });
       const body = JSON.parse(r.content[0].text);
       assert.equal(body.ok, true, body.message);
-      assert.equal(body.directive.step, 'gather');
+      assert.equal(body.directive.step, 'git_check');
       assert.match(body.board_url, /^http:\/\/127\.0\.0\.1:\d+$/);
       const health = await fetch(`${body.board_url}/api/health`).then((x) => x.json());
       assert.equal(health.app, 'agentflow');

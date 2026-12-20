@@ -38,14 +38,22 @@ export class RunStore {
     writeFileAtomic(file, JSON.stringify(run, null, 2));
   }
 
-  create({ skill, title, tool, projectDir, flowSnapshot }) {
-    const project = projectSlug(projectDir);
+  create({ skill, title, tool, projectDir, flowSnapshot, projectRoot = projectDir }) {
+    const project = projectSlug(projectRoot);
     const t = this.now();
     const base = `${stamp(t)}-${slugify(title)}`;
     const dir = path.join(this.dir, project);
     fs.mkdirSync(dir, { recursive: true });
     let id = base;
-    for (let n = 2; fs.existsSync(path.join(dir, `${id}.json`)); n++) id = `${base}-${n}`;
+    for (let n = 2; ; n++) {
+      try {
+        fs.closeSync(fs.openSync(path.join(dir, id + '.json'), 'wx'));
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        id = base + '-' + n;
+      }
+    }
     const iso = t.toISOString();
     const run = {
       id, project, skill, title, tool, projectDir,
@@ -69,6 +77,19 @@ export class RunStore {
   }
 
   update(project, id, fn) {
+    const lock = this.#file(project, id) + '.lock';
+    let fd;
+    try { fd = fs.openSync(lock, 'wx'); }
+    catch (e) {
+      if (e.code === 'ENOENT') throw Object.assign(new Error('Unknown run'), { code: 'unknown_run' });
+      if (e.code !== 'EEXIST') throw e;
+      throw new Error('Another writer holds the run lock. Check flow_status and retry.');
+    }
+    try { return this.#updateLocked(project, id, fn); }
+    finally { fs.closeSync(fd); fs.unlinkSync(lock); }
+  }
+
+  #updateLocked(project, id, fn) {
     const run = this.get(project, id);
     if (!run) {
       const e = new Error(`unknown run: ${project}/${id}`);
@@ -95,7 +116,7 @@ export class RunStore {
     return out;
   }
 
-  list({ limit = 50 } = {}) {
+  list({ limit = 50, history = false } = {}) {
     const rows = [];
     for (const f of this.#files()) {
       try {
@@ -103,6 +124,7 @@ export class RunStore {
         rows.push({
           id: r.id, project: r.project, title: r.title, skill: r.skill, tool: r.tool,
           status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt, currentStep: r.currentStep,
+          ...(history ? { retrospective: r.retrospective, pr: r.pr } : {}),
         });
       } catch { /* skip unparsable */ }
     }

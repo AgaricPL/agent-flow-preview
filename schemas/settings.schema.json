@@ -6,7 +6,23 @@
   "required": ["version"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1 },
+    "version": { "enum": [1, 2] },
+    "features": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "directory": { "type": ["string","null"], "minLength": 1 } }
+    },
+    "agents": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "max_parallel": { "type": "integer", "minimum": 1, "maximum": 16 } }
+    },
+    "git": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "auto_publish_previous": { "type": "boolean" } }
+    },
+    "publish": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "draft": { "type": "boolean" }, "enabled": { "type": "boolean" } }
+    },
     "tools": {
       "type": "object",
       "additionalProperties": {

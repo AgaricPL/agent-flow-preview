@@ -13,17 +13,25 @@ import { generateAgents as realGenerateAgents } from '../agents/generate.js';
 import { AGENT_TOOLS } from '../hosts.js';
 import { ensureDetachedBoard } from '../board/detach.js';
 import { pushJournal, appendRunLog } from '../runs/journal.js';
+import { finalizeReport, retrospective } from '../features/index.js';
+import { guardedFlow, goalFields, evidenceFields, defineGoal, addEvidence, trackAgent, agentEvents,
+  validateStep, checkDelivery, resetIteration, WorkflowError } from '../flow/workflow.js';
+import { sharedProjectRoot } from '../paths.js';
 
 const STEP_ID = z.string().min(1).max(100);
 const RUN_ID = z.string().min(1).max(300).describe('run_id returned by flow_start ("<project>/<id>")');
 const ITERATION = z.string().min(1).max(100);
 
 export const schemas = {
+  flow_goal: { run_id: RUN_ID, ...goalFields },
+  flow_evidence: { run_id: RUN_ID, ...evidenceFields },
   flow_start: {
+    protocol: z.union([z.literal(1), z.literal(2)]).default(2).describe('Use 2 for Agent Flow v2; 1 is for legacy clients only.'),
+    publish: z.boolean().default(true),
     skill: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default('agent-flow-preview').describe('Flow skill name (default agent-flow-preview)'),
     title: z.string().min(1).max(200).describe('Short title of the task'),
     project_dir: z.string().min(1).max(4096).describe('Absolute path of the workspace root'),
-    tool: z.enum(['claude-code', 'cursor', 'antigravity', 'other']).default('claude-code').describe('The AI tool you are running in'),
+    tool: z.enum(['claude-code','claude-desktop','cursor','cursor-cli','cursor-ide','codex','codex-cli','codex-desktop','antigravity','other']).default('claude-code'),
     task: z.string().max(20000).optional().describe('The user request, verbatim or summarized'),
   },
   flow_step: {
@@ -41,7 +49,7 @@ export const schemas = {
   },
   flow_event: {
     run_id: RUN_ID,
-    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation', 'iteration_start']),
+    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation', 'iteration_start', 'criterion_status', ...agentEvents]),
     data: z.record(z.string(), z.unknown()).optional()
       .describe('question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}; iteration_start: {name, branch}'),
   },
@@ -59,6 +67,8 @@ export const schemas = {
 };
 
 export const descriptions = {
+  flow_goal: 'Define measurable criteria with unique IDs and one required evidence kind each. Revisions require a reason.',
+  flow_evidence: 'Register evidence from the staging_dir, using an absolute source, criterionId and a unique id.',
   flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage. directive.subagent names a subagent on the model tier of the stage that you may delegate to when it helps; otherwise do the stage yourself.',
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why, then call flow_finish with status failed.',
   flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
@@ -240,7 +250,7 @@ function wrap(name, fn) {
       }
       return await fn(parsed.data);
     } catch (e) {
-      const known = e instanceof ToolError || e?.code === 'unknown_run';
+      const known = e instanceof ToolError || e instanceof WorkflowError || e?.code === 'unknown_run';
       return { ok: false, error: known ? e.code : 'internal_error', message: String(e?.message ?? e) };
     }
   };
@@ -318,6 +328,10 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     const entry = activeEntry(run);
     let directive;
     if (stepType(run, cur) === 'end') {
+      if (run.protocol === 2) {
+        checkDelivery(home, run);
+        resetIteration(run);
+      }
       // Iterations decided only after the first pass: that pass gets a name too.
       const first = run.steps.findIndex((s) => s.id === from);
       if (!run.iterations.length && first >= 0) {
@@ -353,7 +367,8 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   }
 
   const flow_start = async (input) => {
-    const { skill, project_dir: projectDir, tool, task } = input;
+    const { skill, project_dir: projectDir, task } = input;
+    const tool = input.tool.startsWith('cursor') ? 'cursor' : input.tool === 'claude-desktop' ? 'claude-code' : input.tool;
     const title = redact(input.title);
     if (!fs.existsSync(path.join(pluginRoot, 'skills', skill, 'flow.yaml'))) {
       throw new ToolError('unknown_skill', `unknown skill: ${skill}`);
@@ -365,6 +380,8 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       throw new ToolError('config_error', e.message);
     }
     const warnings = [...cfg.warnings];
+    const publish = input.publish && cfg.settings.publish?.enabled !== false && cfg.flow.steps.pull_request?.enabled !== false;
+    if (input.protocol === 2) cfg.flow = guardedFlow(cfg.flow, publish);
 
     try {
       store.prune(Number(cfg.settings?.options?.retention_days) || 60, now().getTime());
@@ -399,11 +416,17 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
     const url = await boardUrl(cfg.settings, warnings, tool);
 
-    const created = store.create({ skill, title, tool, projectDir, flowSnapshot: cfg.flow });
+    const created = store.create({ skill, title, tool, projectDir, projectRoot: sharedProjectRoot(projectDir), flowSnapshot: cfg.flow });
+    const staging = path.resolve(home, 'staging', created.project, created.id);
+    if (input.protocol === 2) fs.mkdirSync(staging, { recursive: true });
     const at = iso();
     let directive;
     const opts = cfg.settings?.options ?? {};
     store.update(created.project, created.id, (run) => {
+      run.client = input.tool;
+      run.protocol = input.protocol;
+      run.publish = publish;
+      run.maxParallel = cfg.settings.agents?.max_parallel ?? 3;
       run.idleMinutes = Number.isInteger(opts.idle_minutes) ? opts.idle_minutes : DEFAULT_IDLE_MINUTES;
       run.staleMinutes = Number.isInteger(opts.stale_after_minutes) ? opts.stale_after_minutes : DEFAULT_STALE_MINUTES;
       run.lastCallAt = at;
@@ -421,6 +444,10 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     return {
       ok: true,
       run_id: `${created.project}/${created.id}`,
+      ...(input.protocol === 2 ? {
+        staging_dir: staging, publish, max_parallel: cfg.settings.agents?.max_parallel ?? 3,
+        cli: path.join(pluginRoot, 'dist', 'cli', 'agentflow.js'),
+      } : {}),
       project: created.project,
       board_url: url,
       ...(tool === 'cursor' && url ? { open_board: 'Open board_url in the IDE browser now, before Context. Do not wait for the user to click. If it already shows this URL, do not open a second tab.' } : {}),
@@ -434,6 +461,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   const flow_step = async (input) => {
     return mutate(input.run_id, (run, at) => {
       refuseStopped(run);
+      if (run.protocol === 2) validateStep(home, run, input);
       if (stepType(run, input.step) !== 'stage') {
         const ids = Object.keys(run.flowSnapshot?.steps ?? {}).filter((id) => stepType(run, id) === 'stage');
         throw new ToolError('unknown_step', `${input.step} is not a stage of this flow. Expected: ${expectedNext(run) ?? 'none'}. Stage ids: ${ids.join(', ')}`);
@@ -487,6 +515,16 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     });
   };
 
+  const flow_goal = async input => mutate(input.run_id, (run, at) => {
+    defineGoal(run, input, at);
+    remember(run, { at, kind: 'goal', step: run.currentStep, text: run.goal.title });
+    return { ok: true, ...reminder(run, at) };
+  });
+  const flow_evidence = async input => mutate(input.run_id, (run, at) => {
+    const item = addEvidence(home, run, input, at);
+    remember(run, { at, kind: 'evidence', step: run.currentStep, text: item.label });
+    return { ok: true, path: item.path, ...reminder(run, at) };
+  });
   const flow_event = async (input) => {
     const data = input.data ?? {};
     const str = (v) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
@@ -495,6 +533,17 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       const entry = activeEntry(run);
       markIdle(run, entry, at);
       if (input.type === 'iteration_start') return startIteration(run, data, at, str);
+      if (agentEvents.includes(input.type)) {
+        const agent = trackAgent(run, input.type, data, at);
+        remember(run, { at, kind: input.type, step: agent.step, text: agent.id + ' ' + agent.role });
+        return { ok: true, ...reminder(run, at) };
+      }
+      if (input.type === 'criterion_status') {
+        const c = run.goal?.criteria.find(item => item.id === data.id);
+        if (!c || !['in_progress','failed','blocked'].includes(data.status)) throw new WorkflowError('Invalid criterion or status');
+        c.status = data.status;
+        return { ok: true, ...reminder(run, at) };
+      }
       if (input.type === 'deviation') {
         const reason = redact(str(data.reason ?? data.text));
         run.deviations.push({ at, step: run.currentStep, reason });
@@ -543,8 +592,12 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   };
 
   const flow_finish = async (input) => {
-    mutate(input.run_id, (run, at) => {
+    const result = mutate(input.run_id, (run, at) => {
       if (input.status === 'done') refuseStopped(run);
+      if (run.protocol === 2 && input.status === 'done') {
+        if (stepType(run, run.currentStep) !== 'end' || input.remaining) throw new WorkflowError('Finish all required stages');
+        checkDelivery(home, run);
+      }
       markIdle(run, activeEntry(run), at);
       // The flow ends at an end directive. A stage still open was never
       // reported: finishing as done would show it, and the stages after it, as
@@ -580,8 +633,15 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       const endEntry = [...run.steps].reverse().find((s) => run.flowSnapshot?.steps?.[s.id]?.type === 'end');
       if (endEntry && run.summary) endEntry.summary = run.summary;
       remember(run, { at, kind: 'finish', status: input.status, ...(run.summary ? { text: run.summary } : {}) });
+      if (run.protocol !== 2) return {};
+      for (const agent of run.agents ?? []) {
+        if (!agent.endedAt) Object.assign(agent, { status: 'cancelled', endedAt: at });
+      }
+      run.retrospective = retrospective(run);
+      if (run.steps.some(step => step.id === 'impl')) run.report = finalizeReport(home, run);
+      return { report: run.report, pr: run.pr, retrospective: run.retrospective };
     });
-    return { ok: true, board_url: board?.url ?? null };
+    return { ok: true, board_url: board?.url ?? null, ...result };
   };
 
   const flow_status = async (input) => {
@@ -597,6 +657,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     return {
       ok: true,
       status: run.status,
+      ...(run.protocol === 2 ? { goal: run.goal, agents: run.agents, pr: run.pr, report: run.report,
+        staging_dir: path.resolve(home, 'staging', project, id), cli: path.join(pluginRoot, 'dist', 'cli', 'agentflow.js'),
+        publish: run.publish, evidence: run.evidence, retrospective: run.retrospective } : {}),
       current: run.currentStep,
       ...(run.iteration ? { iteration: run.iteration } : {}),
       expected_next: expectedNext(run),
@@ -609,6 +672,8 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
   };
 
   return {
+    flow_goal: wrap('flow_goal', flow_goal),
+    flow_evidence: wrap('flow_evidence', flow_evidence),
     flow_start: wrap('flow_start', flow_start),
     flow_step: wrap('flow_step', flow_step),
     flow_event: wrap('flow_event', flow_event),

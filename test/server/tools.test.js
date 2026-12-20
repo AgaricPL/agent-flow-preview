@@ -24,14 +24,19 @@ function setup({ ensureBoard } = {}) {
     now: () => new Date(clock.t),
     ensureBoard: ensureBoard ?? (async (opts) => { boardCalls.push(opts); return { url: 'http://127.0.0.1:8787', owner: true, opened: false, close: async () => {} }; }),
   };
-  const tools = createTools({ pluginRoot, env, deps });
+  // Exercise the existing protocol contract for clients installed before v2.
+  const startLegacy = () => {
+    const client = createTools({ pluginRoot, env, deps });
+    return { ...client, flow_start: input => client.flow_start({ protocol: 1, ...input }) };
+  };
+  const tools = startLegacy();
   const runFile = (runId) => {
     const [project, id] = runId.split('/');
     return JSON.parse(readFileSync(join(env.AGENTFLOW_HOME, 'runs', project, `${id}.json`), 'utf8'));
   };
   const tick = (s) => { clock.t += s * 1000; };
   // A new server process (next agent session) over the same home and tool dir.
-  const restart = () => createTools({ pluginRoot, env, deps });
+  const restart = startLegacy;
   return { tmp, env, tmpProj, tools, deps, runFile, tick, boardCalls, restart };
 }
 
