@@ -1,3 +1,5 @@
+import { comparisonCsp, comparisonScript, comparisonStyle } from './comparison.js';
+
 const style = `
 :root { color-scheme:light; --ink:#172a38; --muted:#526478; --line:#dae3ea; --paper:#fff; --base:#f3f6f9; --accent:#176353; --wash:#daf5e8; }
 * { box-sizing:border-box }
@@ -32,7 +34,8 @@ footer { font-size:.9rem }
 `;
 
 const esc = (s) => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-const status = (s) => `<mark class="${['done', 'passed', 'completed', 'pass'].includes(s) ? '' : 'problem'}">${esc(s)}</mark>`;
+const verification = s => ({passed:'VERIFIED', pending:'NOT VERIFIED', failed:'FAILED', blocked:'BLOCKED'})[s] ?? 'NOT VERIFIED';
+const status = (s, label = s) => `<mark class="${['done', 'passed', 'completed', 'pass'].includes(s) ? '' : 'problem'}">${esc(label)}</mark>`;
 const list = (items) => `<ul>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`;
 const section = (name, body) => body ? `<section><h2>${esc(name)}</h2>${body}</section>` : '';
 const seconds = (n) => `${Math.floor(n / 60)}m ${Math.floor(n % 60)}s`;
@@ -50,20 +53,64 @@ function evidenceCard(e) {
   const file = esc(e.path);
   const title = esc(e.label || e.id);
   let preview = '';
-  if (e.kind === 'screenshot') preview = `<a href="${file}"><img loading="lazy" src="${file}" alt="${title}"></a>`;
+  if (e.kind === 'screenshot') preview = `<a href="${file}"><img ${e.phase ? "" : 'loading="lazy"'} src="${file}" alt="${title}"></a>`;
   if (e.kind === 'video') preview = `<video src="${file}" preload="metadata" controls></video>`;
-  return `<figure id="ev-${esc(e.id)}">${preview}<figcaption>${esc(e.kind)} · <a href="${file}">${title}</a></figcaption></figure>`;
+  const assertion = e.assertion ? `<p>${status(e.assertion.passed ? 'passed' : 'failed')} Expected ${esc(e.assertion.expected)} · Actual ${esc(e.assertion.actual)}</p>` : '';
+  const phase = e.phase ? '<b>' + esc(e.phase.toUpperCase()) + '</b>' : '';
+  return `<figure id="ev-${esc(e.id)}">${preview}<figcaption>${phase || esc(e.kind)} · <a href="${file}">${title}</a></figcaption>${assertion}</figure>`;
+}
+
+function comparisons(f) {
+  const used = new Set();
+  const groups = new Map();
+  for (const e of f.evidence) {
+    if (e.kind !== 'screenshot' || !['before','after'].includes(e.phase)) continue;
+    const key = JSON.stringify([e.iteration, e.criterionId]);
+    if (!groups.has(key)) groups.set(key, {});
+    groups.get(key)[e.phase] = e;
+  }
+  let html = '';
+  for (const { before, after } of groups.values()) {
+    if (!after) continue;
+    const goal = f.passes.find(p => p.iteration === after.iteration)?.goal ?? f.goal;
+    const c = goal?.criteria.find(item => item.id === after.criterionId);
+    const title = esc(c?.description ?? after.label) + (after.iteration ? ' · ' + esc(after.iteration) : '');
+    if (!before) {
+      if (c?.newPage) {
+        html += `<strong>${title} · New page (no baseline)</strong>${evidenceCard(after)}`;
+        used.add(after);
+      }
+      continue;
+    }
+    used.add(before);
+    used.add(after);
+    html += `<div class="compare">
+      <div class="bar"><strong>${title}</strong><div class="modes" hidden>
+      <button value="pair" aria-pressed="true">Side by side</button>
+      <button value="slider" aria-pressed="false">Slider</button>
+      <button value="diff" aria-pressed="false">Diff</button></div></div>
+      <div class="gallery">${evidenceCard(before)}${evidenceCard(after)}</div>
+      <div class="overlay" hidden></div>
+      <input type="range" aria-label="Before and after split" hidden>
+      <small role="status"></small></div>`;
+  }
+  const rest = f.evidence.filter(e => !used.has(e));
+  return html + (rest.length ? `<div class="gallery">${rest.map(evidenceCard).join('')}</div>` : '');
 }
 
 function criterion(c) {
   const links = (c.evidence ?? []).map((id) => `<a href="#ev-${esc(id)}">${esc(id)}</a>`).join(' · ');
-  return `<div class="row"><div class="bar"><strong>${esc(c.description)}</strong>${status(c.status)}</div>
-    <small>${esc(c.verification)} ${links}</small></div>`;
+  return `<div class="row"><div class="bar"><strong>${esc(c.description)}</strong>${status(c.status, verification(c.status))}</div>
+    <small>${esc(c.verification)} ${links}</small>
+    ${c.baselineReason ? `<p>Baseline unavailable · ${esc(c.baselineReason)}</p>` : ''}</div>`;
 }
 
-function pullRequest(pr) {
-  if (!pr) return '';
-  const link = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.url) ?
+const githubPr = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+const missingPr = publish => publish === false ? 'Local only · No pull request' : 'No pull request confirmed';
+
+function pullRequest(pr, publish) {
+  if (!pr?.url) return `<div class="bar row">${status(missingPr(publish))}</div>`;
+  const link = githubPr.test(pr.url) ?
     `<a href="${pr.url}" rel="noreferrer">View pull request ↗</a>` : esc(pr.url);
   return `<div class="bar row"><code>${esc(pr.branch)} · ${esc(pr.sha?.slice(0, 10))}</code>${link}</div>`;
 }
@@ -71,7 +118,7 @@ function pullRequest(pr) {
 export function renderReport(f) {
   const { metrics, recommendations } = f.retrospective;
   const passes = f.passes.map((p) => `<details><summary>${esc(p.iteration || 'Earlier pass')}</summary>
-    ${pullRequest(p.pr)}${p.goal?.criteria.map(criterion).join('') || ''}</details>`).join('');
+    ${pullRequest(p.pr, f.publish)}${p.goal?.criteria.map(criterion).join('') || ''}</details>`).join('');
   const changes = (f.goalHistory ?? []).map((p) => `<details><summary>${esc(p.goal.title)} · ${esc(p.at)}</summary>
     <p>${esc(p.reason)}</p>${p.goal.criteria.map(criterion).join('')}</details>`).join('');
   const agents = f.agents.map((a) => `<div class="row"><div class="bar"><strong>${esc(a.role)} · ${esc(a.model || 'model unavailable')}</strong>${status(a.status)}</div>
@@ -81,34 +128,35 @@ export function renderReport(f) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:">
-<title>${esc(f.title)} · Agent Flow</title><style>${style}</style></head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${comparisonCsp}; style-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:">
+<title>${esc(f.title)} · Agent Flow</title><style>${style}${comparisonStyle}</style></head>
 <body>
 <header><strong>AGENT FLOW</strong><span>Feature report · ${esc(f.createdAt)}</span></header>
 <article><div class="bar"><span class="muted">${esc(f.project)} · ${esc(f.tool)}</span>${status(f.status)}</div>
 <h1>${esc(f.title)}</h1><p>${esc(f.summary)}</p>
 ${f.task ? `<details><summary>Original request</summary><p>${esc(f.task)}</p></details>` : ''}
-${stats(metrics)}${pullRequest(f.pr)}</article>
+${stats(metrics)}${pullRequest(f.pr, f.publish)}</article>
 ${section('Open issues', f.unfixed.length && list(f.unfixed))}
 ${section('Goal', f.goal && `<p>${esc(f.goal.title)}</p>${f.goal.criteria.map(criterion).join('')}`)}
 ${section('Goal revisions', changes)}
 ${section('Previous iterations', passes)}
-${section('Evidence', f.evidence.length && `<div class="gallery">${f.evidence.map(evidenceCard).join('')}</div>`)}
+${section('Evidence', comparisons(f))}
+${section('Project memory', f.memoryChanges?.length && list(f.memoryChanges))}
 ${section('Agents', agents)}
 ${section('Implementation and verification', steps)}
 ${section('Changed files', f.files.length && list(f.files))}
 ${section('Retrospective', `<p>${metrics.commands} reported commands · ${metrics.repeatedCommands} repeats · ${metrics.failures} failed steps</p>
 ${recommendations.length ? list(recommendations) : '<small>No recommendations for this run.</small>'}`)}
 <footer class="bar"><span>Local archive · ${esc(f.id)}</span><a href="summary.md">Markdown summary</a></footer>
-</body></html>`;
+${f.evidence.some(e => e.phase) ? `<script>${comparisonScript}</script>` : ''}</body></html>`;
 }
 
 export function renderMarkdown(f) {
   const plain = (s) => esc(s).replace(/[\\!@*[\]#()_`~|]/g, '\\$&').replace(/[\r\n]+/g, ' ');
   return [
     '# ' + plain(f.title), plain(f.status) + ' · ' + plain(f.createdAt), plain(f.summary),
-    ...(f.pr?.url ? [plain(f.pr.url)] : []),
-    ...(f.goal?.criteria ?? []).map((c) => '- ' + plain(c.status) + ' · ' + plain(c.description)),
+    githubPr.test(f.pr?.url) ? '[View pull request](' + f.pr.url + ')' : missingPr(f.publish),
+    ...(f.goal?.criteria ?? []).map((c) => '- ' + plain(verification(c.status)) + ' · ' + plain(c.description)),
     ...f.evidence.map((e) => `[${plain(e.label || e.id)}](${e.path})`),
     ...f.unfixed.map((s) => '- Open issue · ' + plain(s)),
     ...f.retrospective.recommendations.map((s) => '- ' + plain(s)),

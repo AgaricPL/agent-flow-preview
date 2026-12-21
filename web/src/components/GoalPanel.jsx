@@ -28,7 +28,7 @@ export default function GoalPanel({ row }) {
       <ul className="dp-list">
         {goal.criteria.map(c => (
           <li key={c.id}>
-            <span className={'s-' + c.status}>{STATUS_ICON[c.status]} {c.status.replaceAll('_', ' ')}</span>
+            <span className={'s-' + c.status}>{STATUS_ICON[c.status]} {({passed:'VERIFIED', pending:'NOT VERIFIED', blocked:'BLOCKED', failed:'FAILED'})[c.status] || c.status.replaceAll('_', ' ')}</span>
             <div>
               <strong>{c.description}</strong>
               <div className="proof-links muted">

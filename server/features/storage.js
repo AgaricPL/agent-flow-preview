@@ -76,8 +76,8 @@ export function listFeatures(home) {
   for (const project of directories(folder(root, []))) {
     for (const id of directories(path.join(root, project))) {
       try {
-        const { title, status, createdAt, pr, goal, retrospective, evidence, summary, sizeBytes } = readManifest(root, project, id);
-        rows.push({ project, id, title, status, createdAt, pr, goal, retrospective, evidence, summary, sizeBytes, folder: path.join(root, project, id) });
+        const { title, status, createdAt, pr, goal, retrospective, evidence, memoryChanges, openIds, summary, sizeBytes } = readManifest(root, project, id);
+        rows.push({ project, id, title, status, createdAt, pr, goal, retrospective, evidence, memoryChanges, openIds, summary, sizeBytes, folder: path.join(root, project, id) });
       } catch { /* unfinished or malformed archive */ }
     }
   }

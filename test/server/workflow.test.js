@@ -62,12 +62,14 @@ async function start(t, { publish = false, maxParallel = 2 } = {}) {
     await advance('git_prep', 'impl');
   };
   const proof = (id, kind = 'test', criterionId = criterion.id) => {
-    const source = path.join(staging_dir, id + '.txt');
-    fs.writeFileSync(source, 'PASS list returns all records');
+    const source = path.join(staging_dir, id + '.json');
+    fs.writeFileSync(source, JSON.stringify({expected: 3, actual: 3}));
     return tools.flow_evidence({ run_id, source, kind, id, criterionId, label: 'List result' });
   };
   return {
-    result, step, advance, goal, toGoal, toPlan, implement, proof,
+    result, memory: data => tools.flow_event({run_id, type:'project_memory', data}),
+    retry: retry_id => tools.flow_start({project_dir, title:'List records', retry_id, publish:false}),
+    send: data => tools.flow_evidence({run_id, ...data}), step, advance, goal, toGoal, toPlan, implement, proof,
     event: (type, id, data = {}) => tools.flow_event({ run_id, type, data: { id, ...data } }),
     finish: (status = 'done', remaining) => tools.flow_finish({ run_id, status, remaining }),
     status: () => tools.flow_status({ run_id }),
@@ -200,4 +202,72 @@ test('aborting cancels running and planned agents and rejects further progress',
   assert.equal(state.agents.length, 2);
   assert.ok(state.agents.every(a => a.status === 'cancelled' && a.endedAt));
   assert.equal((await f.event('agent_progress', 'planner')).error, 'run_finished');
+});
+
+test('a visual criterion requires a baseline and a separate passing assertion from this attempt', async t => {
+  const f = await start(t);
+  await f.toGoal();
+  ok(await f.goal([{...criterion, verification:'screenshot', regression:true}]));
+  await f.advance('goal','plan');
+  await f.implement();
+  const send = (id, phase, actual) => {
+    const source = path.join(f.result.staging_dir, id + (phase ? '.png' : '.json'));
+    fs.writeFileSync(source, phase ? Buffer.from('89504e470d0a1a0a0000','hex') : JSON.stringify({expected:3, actual}));
+    return f.send({source, id, label:id, criterionId:'list', phase, kind:phase ? 'screenshot' : 'test'});
+  };
+  const source = path.join(f.result.staging_dir, 'red.json');
+  fs.writeFileSync(source, JSON.stringify({expected:3, actual:1}));
+  ok(await f.send({source, id:'red', label:'repro', criterionId:'list', phase:'before', kind:'test'}));
+  ok(await send('initial','before'));
+  await f.advance('impl','verify');
+  await f.advance('verify','evidence',passed);
+  blocked(await send('late','before'), /baseline/i);
+  ok(await send('final','after'));
+  blocked(await f.step('evidence'),/matching evidence/);
+  ok(await send('wrong',undefined,2));
+  assert.equal((await f.status()).goal.criteria[0].status,'failed');
+  blocked(await f.step('evidence'),/matching evidence/);
+  await f.advance('evidence','fix',{},'failed');
+  await f.advance('fix','verify');
+  await f.advance('verify','evidence',passed);
+  ok(await send('right',undefined,3));
+  blocked(await f.step('evidence'),/matching evidence/);
+  ok(await send('updated','after'));
+  await f.advance('evidence','review');
+});
+
+test('memory events persist on finish, bad retries are rejected and a retry restores the blocker', async t => {
+  const f = await start(t);
+  ok(await f.memory({kind:'learning', problem:'List records', cause:'Cache', prevention:'Clear stale results'}));
+  ok(await f.memory({kind:'impossible', task:'List records', category:'missing_access', reason:'Missing user', required:'Test account'}));
+  const result = ok(await f.finish('failed'));
+  assert.ok(fs.existsSync(result.memory.learningsPath));
+  assert.ok(fs.existsSync(result.memory.impossiblePath));
+  assert.equal((await f.retry('I-999')).ok, false);
+  const retry = ok(await f.retry('I-001'));
+  assert.equal(retry.memory.retry.required, 'Test account');
+  assert.equal(retry.memory.learnings[0].cause, 'Cache');
+});
+
+test('raw output cannot satisfy a test criterion and a missing baseline blocks comparison', async t => {
+  const f = await start(t);
+  await f.toGoal();
+  ok(await f.goal([criterion, {...criterion, id:'ui', verification:'screenshot'}]));
+  await f.advance('goal','plan');
+  await f.implement();
+  await f.advance('impl','verify');
+  await f.advance('verify','evidence',passed);
+  const source = path.join(f.result.staging_dir, 'raw.txt');
+  fs.writeFileSync(source, 'PASS');
+  ok(await f.send({source, id:'raw', label:'log', criterionId:'list', kind:'test'}));
+  assert.equal((await f.status()).goal.criteria[0].status,'pending');
+  ok(await f.proof('checked'));
+  const png = path.join(f.result.staging_dir, 'ui.png');
+  fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a0000','hex'));
+  ok(await f.send({source:png, id:'shot', label:'UI', criterionId:'ui', phase:'after', kind:'screenshot'}));
+  ok(await f.proof('ui-test','test','ui'));
+  blocked(await f.step('evidence'),/matching evidence/);
+  ok(await f.event('criterion_status','ui',{status:'blocked'}));
+  const result = ok(await f.finish('failed'));
+  assert.deepEqual(result.memory.openIds,['I-001']);
 });

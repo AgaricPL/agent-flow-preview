@@ -54,6 +54,7 @@ function digest(file) {
 
 function copyEvidence(source, target, ext) {
   const { size } = regularFile(source);
+  let assertion;
   if (signatures[ext]) {
     const fd = fs.openSync(source, 'r');
     const bytes = Buffer.alloc(8);
@@ -65,9 +66,18 @@ function copyEvidence(source, target, ext) {
     if (size > 8 * 1024 * 1024) throw new Error('Use a smaller test summary (maximum 8 MiB).');
     const text = fs.readFileSync(source, 'utf8');
     if (!text.trim() || text.includes('\0')) throw new Error('Expected non-empty text.');
-    const data = ext === '.json' ? JSON.stringify(sanitize(JSON.parse(text)), null, 2) : mask(text);
+    const json = ext === '.json' ? JSON.parse(text) : undefined;
+    if (json && ['expected','actual'].every(k => Object.hasOwn(json, k))) {
+      const {expected, actual} = json;
+      const scalar = v => typeof v === 'boolean' || Number.isFinite(v) ||
+        (typeof v === 'string' && v.trim().length > 0 && v.length <= 2000);
+      if (!scalar(expected) || !scalar(actual)) throw new Error('Use non-empty scalar assertion values.');
+      assertion = {expected: mask(expected), actual: mask(actual), passed: expected === actual};
+    }
+    const data = ext === '.json' ? JSON.stringify(sanitize(json), null, 2) : mask(text);
     fs.writeFileSync(target, data, { flag: 'wx', mode: 0o600 });
   }
+  return assertion;
 }
 
 export function registerEvidence(home, run, input) {
@@ -81,8 +91,8 @@ export function registerEvidence(home, run, input) {
   const root = archiveSettings(home).features.directory;
   const dir = folder(root, [run.project, run.id, subdir], true);
   const target = path.join(dir, id + ext);
-  copyEvidence(source, target, ext);
-  return { id, kind, label: mask(label), criterionId, path: subdir + '/' + id + ext,
+  const assertion = copyEvidence(source, target, ext);
+  return { id, kind, ...(assertion && { assertion }), label: mask(label), criterionId, path: subdir + '/' + id + ext,
     sizeBytes: regularFile(target).size, sha256: digest(target) };
 }
 

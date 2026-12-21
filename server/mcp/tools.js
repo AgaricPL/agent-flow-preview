@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { agentflowHome, toolDirs } from '../paths.js';
+import { readMemory, saveMemory, parseMemoryEvent } from '../features/memory.js';
+import { projectSlug, agentflowHome, toolDirs } from '../paths.js';
 import { loadConfig } from '../config/load.js';
 import { initialState, firstStage, nextStage, restartAt, remainingStages } from '../flow/engine.js';
 import { RunStore } from '../runs/store.js';
@@ -27,6 +28,7 @@ export const schemas = {
   flow_evidence: { run_id: RUN_ID, ...evidenceFields },
   flow_start: {
     protocol: z.union([z.literal(1), z.literal(2)]).default(2).describe('Use 2 for Agent Flow v2; 1 is for legacy clients only.'),
+    retry_id: z.string().regex(/^I-\d{3,}$/).optional().describe('Retry an open project memory item'),
     publish: z.boolean().default(true),
     skill: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100).default('agent-flow-preview').describe('Flow skill name (default agent-flow-preview)'),
     title: z.string().min(1).max(200).describe('Short title of the task'),
@@ -49,7 +51,7 @@ export const schemas = {
   },
   flow_event: {
     run_id: RUN_ID,
-    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation', 'iteration_start', 'criterion_status', ...agentEvents]),
+    type: z.enum(['question', 'answer', 'approval_wait', 'approval_done', 'note', 'deviation', 'iteration_start', 'criterion_status', 'project_memory', ...agentEvents]),
     data: z.record(z.string(), z.unknown()).optional()
       .describe('question: {questions:[...]}; answer: {answers:[...]}; approval_wait/approval_done: {command}; note: {text}; deviation: {reason}; iteration_start: {name, branch}'),
   },
@@ -68,10 +70,10 @@ export const schemas = {
 
 export const descriptions = {
   flow_goal: 'Define measurable criteria with unique IDs and one required evidence kind each. Revisions require a reason.',
-  flow_evidence: 'Register evidence from the staging_dir, using an absolute source, criterionId and a unique id.',
+  flow_evidence: 'Register evidence from the staging_dir, using an absolute source, criterionId and a unique id. Screenshots require phase before or after. Attach a JSON check with scalar expected and actual to each criterion.',
   flow_start: 'Start an AgentFlow run before working on a task. Send title, project_dir (workspace root) and tool. Returns run_id, board_url (tell the user), open_board when running in Cursor (open that URL in the IDE browser immediately; do not wait for a click), the first directive and agents_reload_needed. Then do the directive stage. directive.subagent names a subagent on the model tier of the stage that you may delegate to when it helps; otherwise do the stage yourself.',
   flow_step: 'Report that a stage finished and get the next directive. Send run_id, step (the directive step), status, vars (always tests.result "pass"/"fail" after Tests; plan.needs_answers after Plan), files, short commands, model_used if known, iteration if the run has iterations. Follow the returned directive; if stop is present, tell the user why, then call flow_finish with status failed.',
-  flow_event: 'Record an event in the current stage. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
+  flow_event: 'Record an event in the current stage. project_memory queues a learning, impossible or resolve entry in data.kind. type question (data.questions) before asking the user, answer (data.answers) after the reply; approval_wait (data.command) before a command needing approval, approval_done after it ran; note (data.text); deviation (data.reason); iteration_start (data.name, data.branch) to run the flow again for another branch/PR. A note does not advance the flow: every answer names expected_next.',
   flow_finish: 'Close the run. Call it after the end directive, or with status failed/aborted. status done while a stage is still open is refused with the remaining stages (report them with flow_step) unless remaining is set; after a stop (flow_stopped) finish with failed. Send run_id, status, summary and unfixed (problems left). Returns board_url.',
   flow_status: 'Get the current stage, expected_next, pending stages and per-stage times of a run. Call it first after the context was summarized or a session resumed. Send run_id.',
 };
@@ -416,7 +418,9 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
 
     const url = await boardUrl(cfg.settings, warnings, tool);
 
-    const created = store.create({ skill, title, tool, projectDir, projectRoot: sharedProjectRoot(projectDir), flowSnapshot: cfg.flow });
+    const projectRoot = sharedProjectRoot(projectDir);
+    const memory = input.protocol === 2 ? readMemory(home, projectSlug(projectRoot), task || title, input.retry_id) : undefined;
+    const created = store.create({ skill, title, tool, projectDir, projectRoot, flowSnapshot: cfg.flow });
     const staging = path.resolve(home, 'staging', created.project, created.id);
     if (input.protocol === 2) fs.mkdirSync(staging, { recursive: true });
     const at = iso();
@@ -425,6 +429,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     store.update(created.project, created.id, (run) => {
       run.client = input.tool;
       run.protocol = input.protocol;
+      if (memory?.retry) run.retryId = memory.retry.id;
       run.publish = publish;
       run.maxParallel = cfg.settings.agents?.max_parallel ?? 3;
       run.idleMinutes = Number.isInteger(opts.idle_minutes) ? opts.idle_minutes : DEFAULT_IDLE_MINUTES;
@@ -445,7 +450,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       ok: true,
       run_id: `${created.project}/${created.id}`,
       ...(input.protocol === 2 ? {
-        staging_dir: staging, publish, max_parallel: cfg.settings.agents?.max_parallel ?? 3,
+        memory, staging_dir: staging, publish, max_parallel: cfg.settings.agents?.max_parallel ?? 3,
         cli: path.join(pluginRoot, 'dist', 'cli', 'agentflow.js'),
       } : {}),
       project: created.project,
@@ -537,6 +542,13 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
         const agent = trackAgent(run, input.type, data, at);
         remember(run, { at, kind: input.type, step: agent.step, text: agent.id + ' ' + agent.role });
         return { ok: true, ...reminder(run, at) };
+      }
+      if (input.type === 'project_memory') {
+        if (run.protocol !== 2 || (run.memoryEvents?.length ?? 0) >= 20) throw new WorkflowError('Memory unavailable or limit reached');
+        const event = parseMemoryEvent(data);
+        (run.memoryEvents ??= []).push(event);
+        remember(run, { at, kind: input.type, step: run.currentStep, text: event.kind });
+        return {ok:true, ...reminder(run, at)};
       }
       if (input.type === 'criterion_status') {
         const c = run.goal?.criteria.find(item => item.id === data.id);
@@ -637,9 +649,11 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
       for (const agent of run.agents ?? []) {
         if (!agent.endedAt) Object.assign(agent, { status: 'cancelled', endedAt: at });
       }
+      run.memory = saveMemory(home, run);
+      run.memoryChanges = run.memory.changes;
       run.retrospective = retrospective(run);
       if (run.steps.some(step => step.id === 'impl')) run.report = finalizeReport(home, run);
-      return { report: run.report, pr: run.pr, retrospective: run.retrospective };
+      return { memory: run.memory, report: run.report, pr: run.pr, retrospective: run.retrospective };
     });
     return { ok: true, board_url: board?.url ?? null, ...result };
   };
@@ -657,7 +671,7 @@ export function createTools({ pluginRoot, env = process.env, deps = {} }) {
     return {
       ok: true,
       status: run.status,
-      ...(run.protocol === 2 ? { goal: run.goal, agents: run.agents, pr: run.pr, report: run.report,
+      ...(run.protocol === 2 ? { memory: run.memory, retry_id: run.retryId, goal: run.goal, agents: run.agents, pr: run.pr, report: run.report,
         staging_dir: path.resolve(home, 'staging', project, id), cli: path.join(pluginRoot, 'dist', 'cli', 'agentflow.js'),
         publish: run.publish, evidence: run.evidence, retrospective: run.retrospective } : {}),
       current: run.currentStep,

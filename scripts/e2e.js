@@ -32,8 +32,8 @@ try {
   await step('git_check', { 'git.ready': true }, 'Isolated browser fixture, no external repository.');
   await step('gather');
   await send('flow_goal', { title: 'Track three agents in one live plan', criteria: [
-    { id: 'graph', description: 'Show three delegated tasks', verification: 'screenshot' },
-    { id: 'details', description: 'Open details from a live node', verification: 'screenshot' },
+    { id: 'graph', description: 'Show three delegated tasks', verification: 'screenshot', baselineReason: 'Live board smoke test' },
+    { id: 'details', description: 'Open details from a live node', verification: 'screenshot', baselineReason: 'Live board smoke test' },
     { id: 'events', description: 'Verify status changes over SSE', verification: 'test' },
   ] });
   await step('goal');
@@ -63,10 +63,12 @@ try {
   await page.locator('.agent-node').nth(2).waitFor();
   await page.locator('.agent-timeline summary').click();
   await page.waitForTimeout(600);
+  const observations = {graph: await page.locator('.agent-node').count() === 3};
   const live = await shot('live');
   await page.locator('.agent-node').filter({ hasText: 'Frontend' }).click();
   await page.getByLabel('Agent details').waitFor();
   await page.waitForTimeout(350);
+  observations.details = await page.getByLabel('Agent details').isVisible();
   const detail = await shot('details');
   await page.getByLabel('Close details').click();
   await page.locator('.theme-toggle').click();
@@ -92,9 +94,14 @@ try {
   await step('impl');
   await step('verify', { 'tests.result': 'pass' }, 'Three nodes, details, collapse and live updates passed in Chromium.');
   const test = path.join(staging_dir, 'result.json');
-  fs.writeFileSync(test, JSON.stringify({ result: 'passed', nodes: await page.locator('.agent-node').count(), completed: 3 }));
+  fs.writeFileSync(test, JSON.stringify({ expected: 3, actual: await page.locator('.agent-node').count(), completed: 3 }));
   for (const [criterionId, kind, source] of [['graph','screenshot',live],['details','screenshot',detail],['events','test',test]]) {
-    await send('flow_evidence', { id: criterionId, label: criterionId, kind, source, criterionId });
+    await send('flow_evidence', { id: criterionId, label: criterionId, kind, source, criterionId, phase:'after' });
+    if (kind === 'screenshot') {
+      const check = path.join(staging_dir, criterionId + '.json');
+      fs.writeFileSync(check, JSON.stringify({ expected:true, actual: observations[criterionId] }));
+      await send('flow_evidence', {id:criterionId+'-check', label:criterionId, kind:'test', source:check, criterionId});
+    }
   }
   await page.getByText('3/3 passed').waitFor();
   await page.locator('.proof-links a').nth(2).waitFor();

@@ -18,6 +18,20 @@ function Folder({ path }) {
   </details>;
 }
 
+function Retry({ id, project }) {
+  const [message, setMessage] = useState('');
+  const prompt = 'Use agent-flow-preview in project ' + project + ' with flow_start retry_id=' + id +
+    '. Check the previous blocker and rerun the original task with fresh verification.';
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setMessage('Paste in your agent to start the retry.');
+    } catch { setMessage(prompt); }
+  }
+  return <div><button type="button" className="icon-btn" onClick={copy}>Copy retry prompt · {id}</button>
+    <span role="status">{message}</span></div>;
+}
+
 function Media({ row, item }) {
   const src = featureFile(row, item.path);
   if (!src) return null;
@@ -57,6 +71,10 @@ export default function FeatureCard({ row }) {
       <RecordHeading row={row} />
       {row.summary && <p className="dp-summary">{row.summary}</p>}
       <GoalPanel row={row} />
+      {!!row.memoryChanges?.length && <p className="muted">{row.memoryChanges.join(' · ')}</p>}
+      {!!row.openIds?.length && <details><summary>Open at completion · {row.openIds.length}</summary>
+        {row.openIds.map(id => <Retry key={id} id={id} project={row.project} />)}
+      </details>}
       {!!row.evidence?.length && <div className="media-strip">
         {row.evidence.map(item => <Media key={item.id} row={row} item={item} />)}
       </div>}

@@ -16,7 +16,7 @@ function toFeature(run) {
   for (const agent of agents) for (const file of agent.files ?? []) files.add(file);
   return sanitize({
     format: 'agentflow-feature-v1', project, id, title, task, status, tool, createdAt, finishedAt, summary,
-    pr, goal, goalHistory, unfixed, agents, evidence, files: [...files], passes: run.passes ?? [],
+    publish: run.publish, pr, goal, goalHistory, unfixed, agents, evidence, iteration: run.iteration, memoryChanges: run.memoryChanges, openIds: run.memory?.openIds, files: [...files], passes: run.passes ?? [],
     steps: steps.map(({ id, title, status, iteration, summary, vars }) => ({
       id, title, status, iteration, summary, testResult: vars?.['tests.result'],
     })),

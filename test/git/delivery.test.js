@@ -80,8 +80,8 @@ async function verifiedChange(t) {
   assert.equal(verified.tree, git('write-tree'));
   assert.equal(git('show', ':export.csv'), 'item,42');
   await advance('verify', 'evidence', { 'tests.result': 'pass' }, 'Checked exported value');
-  const source = path.join(staging_dir, 'result.txt');
-  fs.writeFileSync(source, 'PASS export.csv contained item,42');
+  const source = path.join(staging_dir, 'result.json');
+  fs.writeFileSync(source, JSON.stringify({expected:'item,42', actual:git('show', ':export.csv')}));
   ok(await tools.flow_evidence({ run_id, source, id: 'result', kind: 'test', criterionId: 'value', label: 'CSV assertion' }));
   await advance('evidence', 'review');
   await advance('review', 'summary', undefined, 'Reviewed sample data');
