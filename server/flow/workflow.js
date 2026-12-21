@@ -7,10 +7,10 @@ const text = z.string().trim().min(1).max(2000).transform(redact);
 export const kinds = z.enum(['screenshot', 'video', 'test', 'api', 'measurement', 'trace']);
 export const goalFields = {
   title: text,
-  criteria: z.array(z.object({ id: key, description: text, verification: kinds.exclude(['trace']) })).min(1).max(100),
+  criteria: z.array(z.object({ id: key, description: text, verification: kinds.exclude(['trace']), newPage: z.boolean().optional(), regression: z.boolean().optional(), baselineReason: text.optional() })).min(1).max(100),
   reason: text.optional(),
 };
-export const evidenceFields = { id: key, criterionId: key, kind: kinds, label: text, source: z.string().min(1).max(4096) };
+export const evidenceFields = { id: key, criterionId: key, kind: kinds, phase: z.enum(['before','after']).optional(), label: text, source: z.string().min(1).max(4096) };
 export const agentEvents = ['agent_planned','agent_started','agent_progress','agent_waiting','agent_completed','agent_failed','agent_cancelled'];
 const agentFields = z.object({
   id: key, parentId: key.optional(), role: text.optional(), task: text.optional(), step: key.optional(),
@@ -63,15 +63,40 @@ export function addEvidence(home, run, input, at) {
   const c = run.goal?.criteria.find(c => c.id === input.criterionId);
   requireState(c, 'Unknown criterion');
   requireState(['impl','verify','evidence','fix'].includes(run.currentStep), 'Evidence cannot be added here');
-  const item = registerEvidence(home, run, input);
+  const before = input.phase === 'before';
+  if (before) {
+    requireState(run.currentStep === 'impl' && !run.engine.attempts.verify && !c.newPage, 'Capture baseline during initial implementation');
+  } else if (input.phase === 'after') requireState(run.currentStep === 'evidence', 'Capture after verification');
+  if (input.kind === 'screenshot') requireState(input.phase, 'Specify before or after for screenshots');
+  const item = { ...registerEvidence(home, run, input), phase: input.phase };
   (run.evidence ??= []).push({ ...item, at, iteration: run.iteration, attempt: run.engine.attempts.verify ?? 0 });
   c.evidence.push(item.id);
-  if (item.kind === c.verification && run.currentStep === 'evidence') c.status = 'passed';
+  if (run.currentStep === 'evidence') c.status = proofStatus(run, c);
   return item;
 }
 
-function invalidate(run) {
-  for (const c of run.goal?.criteria ?? []) { c.evidence = []; c.status = 'pending'; }
+function proofStatus(run, c) {
+  const ids = new Set(c.evidence);
+  const relevant = (run.evidence ?? []).filter(e => ids.has(e.id) && e.criterionId === c.id);
+  const current = relevant.filter(e => e.attempt === run.engine.attempts.verify && e.phase !== 'before');
+  const visual = ['screenshot','video'].includes(c.verification);
+  const checks = current.filter(e => e.assertion && (visual || e.kind === c.verification));
+  if (checks.some(e => !e.assertion.passed)) return 'failed';
+  if (!checks.length || !current.some(e => e.kind === c.verification)) return 'pending';
+  if (c.regression && !c.baselineReason && !relevant.some(e => e.phase === 'before' &&
+      e.assertion?.passed === false && checks.some(check => check.kind === e.kind &&
+        check.assertion.expected === e.assertion.expected))) return 'pending';
+  if (c.verification === 'screenshot' && !c.newPage && !c.baselineReason &&
+      !relevant.some(e => e.kind === 'screenshot' && e.phase === 'before')) return 'pending';
+  return 'passed';
+}
+
+function invalidate(run, keepBaseline = false) {
+  const before = new Set((run.evidence ?? []).filter(e => e.phase === 'before').map(e => e.id));
+  for (const c of run.goal?.criteria ?? []) {
+    c.evidence = keepBaseline ? c.evidence.filter(id => before.has(id)) : [];
+    c.status = 'pending';
+  }
   delete run.verifiedTree;
   delete run.pr;
 }
@@ -83,8 +108,7 @@ export function resetIteration(run) {
 
 export function checkProof(home, run) {
   requireState(run.goal?.criteria?.length && run.goal.criteria.every(c => c.status === 'passed' &&
-    c.evidence.some(id => run.evidence.some(e => e.id === id && e.kind === c.verification && e.criterionId === c.id &&
-      e.attempt === run.engine.attempts.verify))),
+    proofStatus(run, c) === 'passed'),
   'Every criterion needs matching evidence');
   try { verifyEvidence(home, run); } catch (e) { throw new WorkflowError(e.message); }
 }
@@ -141,7 +165,7 @@ export function validateStep(home, run, input) {
     if (status === 'done') checkProof(home, run);
     input.vars = { ...input.vars, [step + '.result']: status === 'done' ? 'pass' : 'fail' };
   }
-  if (step === 'fix') invalidate(run);
+  if (step === 'fix') invalidate(run, true);
   if (step === 'summary' || step === 'commit') checkDelivery(home, run, false);
   if (step === 'pull_request') checkDelivery(home, run);
 }

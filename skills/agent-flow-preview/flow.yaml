@@ -51,7 +51,7 @@ steps:
   retries_left:
     type: gate
     title: Attempts left?
-    when: { var: attempt, lt: 2 }
+    when: { var: attempt, lt: 4 }
     yes: fix
     no: stop_notify
 

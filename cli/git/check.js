@@ -18,7 +18,7 @@ function existing(prs) {
   return open[0];
 }
 
-export function publishBranch(repo, state, { draft = true, title, body } = {}) {
+export function publishBranch(repo, state, { draft = false, title, body } = {}) {
   const { branch, sha } = state;
   if (['main', 'master'].includes(branch) || branch.startsWith('-')) throw new Error('Protected or invalid branch');
   const hub = repo.github();

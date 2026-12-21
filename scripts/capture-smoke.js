@@ -46,15 +46,16 @@ try {
   const masked = await invoke({ mask: ['input'] });
   assert.equal(masked.ok, true, masked.error);
   assert.equal(masked.assertions, 2);
-  assert.equal(masked.artifacts.length, 1);
+  assert.equal(masked.artifacts.length, 2);
   const recorded = await invoke({ testData: true, video: true, traceOnFailure: true });
   assert.equal(recorded.ok, true, recorded.error);
-  assert.deepEqual(recorded.artifacts.map((a) => a.kind), ['screenshot', 'video']);
+  assert.deepEqual(recorded.artifacts.map((a) => a.kind), ['screenshot', 'video', 'test']);
   const failed = await invoke({ testData: true, traceOnFailure: true, steps: [{ action: 'visible', selector: 'invalid[' }] });
   assert.equal(failed.ok, false);
-  assert.deepEqual(failed.artifacts.map((a) => a.kind), ['screenshot', 'trace']);
+  assert.deepEqual(failed.artifacts.map((a) => a.kind), ['screenshot', 'trace', 'test']);
   run.evidence = [...masked.artifacts, ...recorded.artifacts, ...failed.artifacts].map((artifact, i) =>
     registerEvidence(home, run, { ...artifact, id: 'item' + i, label: artifact.kind, criterionId: 'find' }));
+  assert.deepEqual(run.evidence.filter(e => e.assertion).map(e => e.assertion.passed), [true,true,false]);
   verifyEvidence(home, run);
   console.log('Capture smoke passed. Artifacts in ' + home);
 } finally { server.close(); }

@@ -156,6 +156,9 @@ export async function capture(pluginRoot, args) {
   const browser = await chromium.launch({ executablePath });
   try {
     const result = await record(browser, config, dir, runId);
+    const source = path.join(dir, 'assertion.json');
+    fs.writeFileSync(source, JSON.stringify({ expected: true, actual: result.ok, assertions: result.assertions }), {mode:0o600});
+    result.artifacts.push({kind:'test', source});
     fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(result, null, 2), { mode: 0o600 });
     return result;
   } finally { await browser.close(); }

@@ -6,7 +6,7 @@ Start in a trusted project root with a local main branch tracking origin/main. T
 |---|---|
 | `agentflow git check` | Inspects the current branch, fetches origin and switches a clean checkout to updated main when safe. Exit 2 is a deliberate stop. |
 | `agentflow git check --local` | Prevents publication of previous work. Still updates main when possible. |
-| `agentflow git check --reviewed <full-sha>` | Attests that repository checks and the security review passed for the exact previous revision. Can push and create a draft PR. |
+| `agentflow git check --reviewed <full-sha>` | Attests that repository checks and the security review passed for the exact previous revision. Can push and create a PR ready for review by default. |
 | `agentflow git check --continue` | Resumes after the user explicitly accepts the pending PR. Combine with --reviewed when appropriate. |
 | `agentflow verify <run_id>` | Stores the staged tree at the tests stage. Run the project tests after this command. |
 | `agentflow git commit <run_id> "feat: change"` | Checks proof, review and staged contents before committing. |

@@ -150,3 +150,20 @@ test('elapsed time is distinct from parallel agent time. Repeated commands omit 
   assert.ok(result.recommendations.length >= 3);
   assert.doesNotMatch(JSON.stringify(result), /sensitive/);
 });
+
+test('HTML and Markdown distinguish local work from unconfirmed publication and link the PR', () => {
+  const {home, run} = setup();
+  for (const [publish, pr, message] of [
+    [false, undefined, 'Local only'],
+    [true, undefined, 'No pull request confirmed'],
+    [true, {url:'https://github.com/account/repo/pull/42'}, 'View pull request'],
+  ]) {
+    const file = finalizeReport(home, {...run, publish, pr});
+    for (const name of [file, path.join(path.dirname(file),'summary.md')]) {
+      const body = fs.readFileSync(name,'utf8');
+      assert.ok(body.includes(message));
+      assert.equal(body.includes('Local only'), !publish);
+      if (pr) assert.ok(body.includes(pr.url));
+    }
+  }
+});

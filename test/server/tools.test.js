@@ -225,14 +225,15 @@ test('full loop with one failure escalates and records timings', async () => {
   assert.equal(st.steps.length, 8);
 });
 
-test('two failures end the flow with a stop notice', async () => {
+test('four unsuccessful fixes end the flow with a stop notice', async () => {
   const { tools, tmpProj, runFile } = setup();
   const { run_id: id } = await tools.flow_start({ title: 'Stop', project_dir: tmpProj });
   for (const step of ['gather', 'plan', 'git_prep', 'impl']) await tools.flow_step({ run_id: id, step, status: 'done' });
-  await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
-  await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
-  await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
-  await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const next = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
+    assert.equal(next.directive.attempt, attempt);
+    await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
+  }
   const r = await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
   assert.equal(r.ok, true);
   assert.equal(r.directive.kind, 'end');
@@ -705,7 +706,7 @@ test('a stopped flow cannot be restarted by a new iteration or closed as done', 
   const { run_id: id } = await tools.flow_start({ title: 'Stopped', project_dir: tmpProj });
   await walk(tools, id, ['gather', 'plan', 'git_prep', 'impl'].slice(0, 3));
   await tools.flow_step({ run_id: id, step: 'impl', status: 'done' });
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 4; i++) {
     await tools.flow_step({ run_id: id, step: 'verify', status: 'failed' });
     await tools.flow_step({ run_id: id, step: 'fix', status: 'done' });
   }

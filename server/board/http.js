@@ -1,3 +1,4 @@
+import { comparisonCsp } from '../features/comparison.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,7 +42,7 @@ function serveFeature(req, res, home, store, pathname) {
       'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
       'cache-control': 'no-store', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff',
       'cross-origin-resource-policy': 'same-origin', 'referrer-policy': 'no-referrer',
-      'content-security-policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      'content-security-policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" + (rel === 'index.html' ? '; ' + comparisonCsp : ''),
     };
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range);
     const start = range ? Number(range[1]) : 0;
