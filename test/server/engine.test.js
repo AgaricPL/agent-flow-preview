@@ -66,8 +66,8 @@ test('first stage and initial state agree', () => {
   assert.deepEqual(initialState(flow), { current: 'gather', vars: {}, attempts: { gather: 1 } });
 });
 
-test('first fail → fix on mid, second fail → fix on high, third → stop_notify', () => {
-  const { directives } = walk(flow, [{}, {}, {}, {}, fail, fail, fail, fail, fail]);
+test('four fixes escalate from mid to high before stop_notify', () => {
+  const { directives } = walk(flow, [{}, {}, {}, {}, ...Array(9).fill(fail)]);
   const tail = directives.slice(4).map((d) => [d.step, d.tier, d.attempt]);
   assert.deepEqual(tail, [
     ['verify', 'low', 1],
@@ -75,6 +75,10 @@ test('first fail → fix on mid, second fail → fix on high, third → stop_not
     ['verify', 'low', 2],
     ['fix', 'high', 2],
     ['verify', 'low', 3],
+    ['fix', 'high', 3],
+    ['verify', 'low', 4],
+    ['fix', 'high', 4],
+    ['verify', 'low', 5],
     ['stop_notify', undefined, undefined],
   ]);
   const last = directives.at(-1);
@@ -97,7 +101,7 @@ test('passing tests resets attempts', () => {
 test('gate decisions are reported', () => {
   const r = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'done', vars: { 'tests.result': 'fail' } });
   assert.deepEqual(r.gateDecisions[0], { gate: 'tests_ok', var: 'tests.result', value: 'fail', op: 'is', operand: 'pass', result: 'no' });
-  assert.deepEqual(r.gateDecisions[1], { gate: 'retries_left', var: 'attempt', value: 0, op: 'lt', operand: 2, result: 'yes' });
+  assert.deepEqual(r.gateDecisions[1], { gate: 'retries_left', var: 'attempt', value: 0, op: 'lt', operand: 4, result: 'yes' });
   assert.equal(r.directive.step, 'fix');
 });
 

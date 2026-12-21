@@ -131,7 +131,7 @@ test('publish false archives a verified change without commit or PR and cannot b
   assert.equal((await f.finish()).error, 'run_finished');
 });
 
-test('two fixes are shared across tests, evidence and review, with fresh proof after each fix', async (t) => {
+test('four fixes are shared across tests, evidence and review, with fresh proof after each fix', async (t) => {
   const f = await start(t);
   await f.toPlan();
   await f.implement();
@@ -147,13 +147,20 @@ test('two fixes are shared across tests, evidence and review, with fresh proof a
   await f.advance('fix', 'verify');
   await f.advance('verify', 'evidence', passed);
   blocked(await f.step('evidence'), /matching evidence/);
+  for (const attempt of [3, 4]) {
+    const next = await f.advance('evidence', 'fix', undefined, 'failed');
+    assert.equal(next.attempt, attempt);
+    await f.advance('fix', 'verify');
+    await f.advance('verify', 'evidence', passed);
+    blocked(await f.step('evidence'), /matching evidence/);
+  }
   const stopped = await f.advance('evidence', 'stop_notify', undefined, 'failed');
   assert.equal(stopped.stop.notify, true);
   assert.equal((await f.finish()).error, 'flow_stopped');
   ok(await f.finish('failed'));
   const state = ok(await f.status());
   assert.equal(state.status, 'failed');
-  assert.equal(state.steps.filter(s => s.step === 'fix').length, 2);
+  assert.equal(state.steps.filter(s => s.step === 'fix').length, 4);
 });
 
 test('agent dependencies, concurrency and waiting survive reconnect and block closing an active stage', async (t) => {

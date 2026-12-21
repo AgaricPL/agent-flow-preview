@@ -25,7 +25,7 @@ Light covers documentation, spelling and low-risk localized changes. Standard is
 
 ## Independent QA and deployment
 
-Give a fresh reviewer the original request, observable criteria and isolated test fixtures before showing the implementation summary. Require evidence for each finding. Keep the existing shared two-fix budget. Missing QA capacity must be visible. Never simulate a reviewer.
+Give a fresh reviewer the original request, observable criteria and isolated test fixtures before showing the implementation summary. Require evidence for each finding. Keep the existing shared four-fix budget. Missing QA capacity must be visible. Never simulate a reviewer.
 
 Only verify a deployment explicitly in scope. Confirm target environment and deployed revision first. Use read-only smoke tests, synthetic accounts, masked captures and a timeout. Record local and deployed results separately. Missing access means BLOCKED. Never trigger a deployment, rollback, charge or data mutation to obtain a result without authorization.
 

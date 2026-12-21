@@ -38255,7 +38255,7 @@ function existing(prs) {
   if (open2.length > 1 || open2.some((p) => p.baseRefName !== "main")) throw new Error("Ambiguous PR or unexpected base");
   return open2[0];
 }
-function publishBranch(repo, state, { draft = true, title, body } = {}) {
+function publishBranch(repo, state, { draft = false, title, body } = {}) {
   const { branch, sha } = state;
   if (["main", "master"].includes(branch) || branch.startsWith("-")) throw new Error("Protected or invalid branch");
   const hub = repo.github();

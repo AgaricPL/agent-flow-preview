@@ -3,7 +3,7 @@ version: 2
 features: { directory: null }
 agents: { max_parallel: 3 }
 git: { auto_publish_previous: true }
-publish: { draft: true, enabled: true }
+publish: { draft: false, enabled: true }
 
 tools:
   claude-code:

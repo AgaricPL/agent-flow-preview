@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../../server/config/load.js';
 import { delivery } from '../../cli/delivery.js';
 import { repository } from '../../cli/git/repository.js';
 import { createTools } from '../../server/mcp/tools.js';
@@ -45,7 +46,7 @@ async function verifiedChange(t) {
     AGENTFLOW_HOME: path.join(dir, 'home'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
     CURSOR_CONFIG_DIR: path.join(dir, 'cursor'), AGENTFLOW_NO_OPEN: '1',
   };
-  const settings = { git: { auto_publish_previous: true }, publish: { enabled: true, draft: true } };
+  const { settings } = loadConfig({ pluginRoot, projectDir: cwd, skill: 'agent-flow-preview', tool: 'codex-cli', env });
   const runGit = (...args) => delivery('git', args, { env, settings, cwd, repo });
   const tools = createTools({
     pluginRoot, env, deps: { ensureBoard: async () => ({ url: 'http://127.0.0.1:8787' }) },
@@ -91,7 +92,7 @@ async function verifiedChange(t) {
   return { tools, run_id, base, git, commit, publish, stage, advance, verified, requests, remoteHead };
 }
 
-test('v2 commits the verified tree, pushes to a local origin and archives the confirmed draft PR', async (t) => {
+test('v2 commits the verified tree, pushes to a local origin and archives the confirmed ready-for-review PR', async (t) => {
   const f = await verifiedChange(t);
   const { run_id, tools, git } = f;
   const { sha } = f.commit();
@@ -107,7 +108,7 @@ test('v2 commits the verified tree, pushes to a local origin and archives the co
   assert.equal(f.remoteHead('main'), f.base);
   assert.equal(f.requests.length, 1);
   const [request] = f.requests;
-  assert.equal(request.draft, true);
+  assert.equal(request.draft, false);
   assert.equal(request.title, 'Export CSV');
   for (const text of ['CSV available', 'Add CSV export', 'CSV includes item', 'Reviewed sample data', 'Checked exported value']) {
     assert.ok(request.body.includes(text), text);

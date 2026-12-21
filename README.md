@@ -33,7 +33,7 @@ Restart each client after install or update. The current conversation may retain
 1. **Git Check** runs from the project root. It checks tracked, staged and untracked changes, unfinished operations and the state of main. It fetches origin and updates clean main by fast-forward. Checkouts must already have a local main. A verified merge or matching squash merge can return directly to main.
 2. **Previous work** waits for project review and tests on the exact SHA before a push. An open PR is reused. A pending PR returns its URL, switches to main and stops until the user explicitly continues. No implicit stashing, resets or force pushes. See [Git and permissions](docs/git-workflow.md).
 3. **Goal and Plan** define observable criteria. For independent tasks the coordinator dispatches subagents where supported. Planned nodes, dependencies, progress, files, durations and available usage data come from reported events. The server cannot observe unreported work in another client.
-4. **Implementation and verification** run on a feature branch. Stage the intended changes before `agentflow verify <run_id>`, which records the tree. The agent then executes project tests. Each criterion needs matching evidence and a passing JSON assertion. Failures in tests, evidence or review share two fix attempts. A fix clears the previous criterion results.
+4. **Implementation and verification** run on a feature branch. Stage the intended changes before `agentflow verify <run_id>`, which records the tree. The agent then executes project tests. Each criterion needs matching evidence and a passing JSON assertion. Failures in tests, evidence or review share four fix attempts. A fix clears the previous criterion results.
 5. **Delivery** checks the tree again before committing and publishing. The CLI confirms the PR head on GitHub. Set `publish: false` on start to work locally.
 6. **Agent Flow End** runs on completion, failure and cancellation. The final response includes the report, PR if published, outstanding issues and recommendations. Use `agentflow end <run_id>` to inspect metrics again.
 
@@ -64,7 +64,7 @@ version: 2
 features: { directory: null } # e.g. 'D:/AgentFlow/Features'
 agents: { max_parallel: 3 }
 git: { auto_publish_previous: true }
-publish: { enabled: true, draft: true }
+publish: { enabled: true, draft: false }
 
 tools:
   claude-code:
@@ -75,7 +75,7 @@ flow:                       # merged with the default flow by step id
   agent-flow-preview:
     steps:
       verify: { tier: low }
-      retries_left: { when: { var: attempt, lt: 2 } }
+      retries_left: { when: { var: attempt, lt: 4 } }
 
 options:
   split_tasks: false        # split work into smaller batches (planned)
