@@ -38,6 +38,7 @@ steps:
     title: Tests
     tier: low
     agent: tester
+    instructions: "Run the project's whole test suite. For a bug fix, confirm that the new regression test failed before the fix, for the reason the bug describes and not because of a broken environment. If nobody saw it fail, run it without the fix in a separate worktree. Check a user-facing change the way the user meets it: on the local environment, against the real local API and with realistic existing state (filled fields, earlier data, cached scripts). A mocked API in a fresh browser is not enough. If a check cannot run, say so in the summary."
     next: tests_ok
 
   tests_ok:
@@ -67,6 +68,7 @@ steps:
     title: Review
     tier: mid
     agent: reviewer
+    instructions: "Have a new subagent review the whole branch diff. If the host has no subagents, review it yourself and say so. When the change touches payments, billing, auth, tokens or keys, also do a security review. Fix every confirmed finding: report this stage failed when the flow then leads to Fix, otherwise fix it here. After any fix run the whole test suite again before moving on. Small fixes of review findings need no new review subagent; large fixes or fixes that change other behavior do. List what the review found and what was fixed in the summary."
     next: summary
 
   summary:

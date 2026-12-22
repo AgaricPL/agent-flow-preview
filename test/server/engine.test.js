@@ -138,6 +138,18 @@ test('git stages are on and carry instructions', () => {
   assert.match(afterSummary.directive.instructions, /secrets/);
 });
 
+test('tests and review stages carry the quality rules', () => {
+  const toVerify = nextStage(flow, initialStateAt('impl'), { step: 'impl', status: 'done' });
+  assert.equal(toVerify.directive.step, 'verify');
+  assert.match(toVerify.directive.instructions, /failed before the fix/);
+  assert.match(toVerify.directive.instructions, /real local API/);
+  const toReview = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'done', vars: pass.vars });
+  assert.equal(toReview.directive.step, 'review');
+  assert.match(toReview.directive.instructions, /new subagent/);
+  assert.match(toReview.directive.instructions, /payments, billing, auth, tokens or keys/);
+  assert.match(toReview.directive.instructions, /whole test suite/);
+});
+
 test('disabled stages are skipped', () => {
   const f = {
     start: 'a',
