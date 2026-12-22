@@ -38,7 +38,7 @@ steps:
     title: Tests
     tier: low
     agent: tester
-    instructions: "Run the project's whole test suite. For a bug fix, confirm that the new regression test failed before the fix, for the reason the bug describes and not because of a broken environment. If nobody saw it fail, run it without the fix in a separate worktree. Check a user-facing change the way the user meets it: on the local environment, against the real local API and with realistic existing state (filled fields, earlier data, cached scripts). A mocked API in a fresh browser is not enough. If a check cannot run, say so in the summary."
+    instructions: "Run the project's whole test suite. For a bug fix, confirm that the new regression test failed before the fix, for the reason the bug describes and not because of a broken environment. If nobody saw it fail, copy the test into a temporary worktree outside the repository, run it there without the fix and remove the worktree; if it passes there, report tests.result fail. Check a user-facing change the way the user meets it: on the local environment, against the real local API and with realistic existing state (filled fields, earlier data, cached scripts). A mocked API in a fresh browser is not enough. If a check cannot run, say so in the summary. Keep the summary public-safe."
     next: tests_ok
 
   tests_ok:
@@ -68,7 +68,7 @@ steps:
     title: Review
     tier: mid
     agent: reviewer
-    instructions: "Have a new subagent review the whole branch diff. If the host has no subagents, review it yourself and say so. When the change touches payments, billing, auth, tokens or keys, also do a security review. Fix every confirmed finding: report this stage failed when the flow then leads to Fix, otherwise fix it here. After any fix run the whole test suite again before moving on. Small fixes of review findings need no new review subagent; large fixes or fixes that change other behavior do. List what the review found and what was fixed in the summary."
+    instructions: "The coordinator has a new, read-only subagent review all changes against the base branch, including staged, uncommitted and untracked files (the work may not be committed yet). Give it the base commit and the diff command. If the host has no subagents or does not permit them, review it yourself and say so. When the change touches payments, billing, auth, tokens or keys, also do a security review. Collect all findings and fix confirmed defects in one pass. If flow_start was called with protocol 2, never edit code in this stage: report failed, and the flow returns to Fix and Tests. In an older run without protocol 2, fix them here and run the whole test suite again before reporting done. If only cosmetic findings remain, list them in the summary and pass. Small fixes of review findings need no new review subagent; large fixes or fixes that change other behavior do. In the summary say what this and earlier review passes found and what was fixed. Keep it public-safe: no exploit details, local paths or private data."
     next: summary
 
   summary:

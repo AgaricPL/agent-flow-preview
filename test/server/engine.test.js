@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse } from 'yaml';
 import { firstStage, initialState, nextStage } from '../../server/flow/engine.js';
+import { guardedFlow } from '../../server/flow/workflow.js';
 
 const load = () => parse(fs.readFileSync(new URL('../../skills/agent-flow-preview/flow.yaml', import.meta.url), 'utf8'));
 const flow = load();
@@ -145,9 +146,19 @@ test('tests and review stages carry the quality rules', () => {
   assert.match(toVerify.directive.instructions, /real local API/);
   const toReview = nextStage(flow, initialStateAt('verify'), { step: 'verify', status: 'done', vars: pass.vars });
   assert.equal(toReview.directive.step, 'review');
-  assert.match(toReview.directive.instructions, /new subagent/);
+  assert.match(toReview.directive.instructions, /new, read-only subagent/);
   assert.match(toReview.directive.instructions, /payments, billing, auth, tokens or keys/);
   assert.match(toReview.directive.instructions, /whole test suite/);
+  assert.match(toReview.directive.instructions, /uncommitted/);
+  assert.match(toReview.directive.instructions, /never edit code in this stage/);
+});
+
+test('a failed review leads to Fix only in the guarded flow', () => {
+  const guarded = guardedFlow(flow, true);
+  for (const id of ['verify', 'review']) assert.equal(guarded.steps[id].instructions, flow.steps[id].instructions);
+  const report = { step: 'review', status: 'failed', vars: { 'review.result': 'fail' } };
+  assert.equal(nextStage(guarded, initialStateAt('review'), report).directive.step, 'fix');
+  assert.equal(nextStage(flow, initialStateAt('review'), report).directive.step, 'summary');
 });
 
 test('disabled stages are skipped', () => {
